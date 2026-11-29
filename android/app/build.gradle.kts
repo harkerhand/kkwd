@@ -31,6 +31,21 @@ val androidNdkHome: File? = androidSdkDir
     ?.takeIf { it.isNotBlank() }
     ?.let { File(it, "ndk/$pinnedNdkVersion") }
 
+// Release 签名凭据只从 local.properties / 环境变量读取，不写入仓库。
+val keystorePath: String? = localProperties.getProperty("KEYSTORE_PATH")
+    ?: System.getenv("KEYSTORE_PATH")
+val keystorePassword: String? = localProperties.getProperty("KEYSTORE_PASSWORD")
+    ?: System.getenv("KEYSTORE_PASSWORD")
+val releaseKeyAlias: String? = localProperties.getProperty("KEY_ALIAS")
+    ?: System.getenv("KEY_ALIAS")
+val releaseKeyPassword: String? = localProperties.getProperty("KEY_PASSWORD")
+    ?: System.getenv("KEY_PASSWORD")
+val hasReleaseSigning = !keystorePath.isNullOrBlank() &&
+    !keystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+
 val cargoNdkBuild = tasks.register<Exec>("cargoNdkBuild") {
     group = "build"
     description = "用 cargo-ndk 构建 Android 版 kkwd Rust 协议核心"
@@ -104,6 +119,19 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -112,6 +140,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

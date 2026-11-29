@@ -107,10 +107,25 @@ gradle :app:lintDebug          # Android Lint
 
 ```
 app/build/outputs/apk/debug/app-debug.apk
-app/build/outputs/apk/release/app-release-unsigned.apk
+app/build/outputs/apk/release/app-release.apk   # 配置签名后
 ```
 
-当前 Release 约 **3.6 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。Release 默认未签名，发布前请配置签名。
+当前 Release 约 **3.6 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
+
+### Release 签名
+
+签名凭据只从 `android/local.properties` 或环境变量读取；该文件已被 gitignore，请勿提交。
+
+```properties
+KEYSTORE_PATH=/home/harkerhand/Android/keys/kkwd-release.p12
+KEYSTORE_PASSWORD=******
+KEY_ALIAS=kkwd
+KEY_PASSWORD=******
+```
+
+四项齐全时 `gradle :app:assembleRelease` 会自动使用 v2 + v3 签名；缺失时输出未签名包。
+
+当前密钥库位于 `~/Android/keys/kkwd-release.p12`，别名 `kkwd`，RSA 4096 位，有效期 10000 天。**密钥库和 `local.properties` 必须一起备份**，否则后续版本无法覆盖安装或升级。
 
 ### ABI
 
