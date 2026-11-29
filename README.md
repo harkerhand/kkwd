@@ -8,11 +8,11 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 - **二进制协议**：所有消息用 postcard 序列化，4 字节长度前缀，无 JSON / HTTP
 - 进程列表：PID、父进程、名称、exe、状态、CPU、内存、虚拟内存、启动时间、运行时长、用户
 - 整机指标：CPU 总/每核、内存、交换区、开机时长、GPU 使用率 / 显存
-- 搜索、排序、分页；批量结束
+- 搜索、排序、分页
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
 - 首次运行自动生成密钥，保存在 `~/.kkwd.toml`
-- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，概览 / 进程 / 设置三页，搜索、排序、分页、多选与批量结束
+- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 设置两页，搜索、排序、分页与单个进程结束
 - **扫码配对**：电脑终端打印二维码，二维码包含全部局域网地址；App 自动测试每个地址并让用户选择
 - **协议代码复用**：Android 端通过 JNI 直接调用 `shared/` 编译出的 64 位 `.so`，不在 Kotlin 里重写加密逻辑
 
@@ -48,7 +48,7 @@ kkwd 配对信息（令牌包含密钥，请勿泄露）
   （终端中还会打印包含以上全部地址的二维码）
 ```
 
-手机端可以直接扫码：二维码包含电脑的全部局域网地址（会过滤 Docker / WSL / 虚拟机等通常不可达的虚拟网卡），App 会逐个执行加密握手测试并让用户选择；也可以手动复制任一地址的令牌。自定义配置路径：
+手机端直接扫码：二维码包含电脑的全部局域网地址（会过滤 Docker / WSL / 虚拟机等通常不可达的虚拟网卡），App 会逐个执行加密握手测试并让用户选择。自定义配置路径：
 
 ```bash
 kkwd --config D:\kkwd\config.toml start
@@ -62,10 +62,10 @@ set KKWD_CONFIG=D:\kkwd\config.toml
 
 功能：
 
-- **概览**：设备信息、CPU 总体 / 每核负载、内存 / 交换区、GPU、运行时长与连接状态
-- **进程**：模糊搜索、CPU / 内存 / 名称 / 运行时长 / PID 排序、增量分页、多选与批量优雅结束 / 强制结束
-- **设置**：多服务器切换、添加 / 移除配对、修改服务器地址与端口、自动刷新与间隔、浅色 / 深色 / 跟随系统主题
+- **进程**：模糊搜索、CPU / 内存 / 名称排序、增量分页、单个进程优雅结束 / 强制结束
+- **设置**：电脑主机名 / 系统版本与连接状态、多服务器切换、扫码添加 / 移除配对、修改服务器地址与端口、自动刷新与间隔；深浅色固定跟随系统
 - **扫码**：CameraX + ZXing 自绘扫码界面，不依赖 Google Play 服务；扫码后自动测试所有地址并展示结果
+- **悬浮底栏**：Miuix 悬浮导航栏 + 半透明玻璃质感，贴近系统导航栏，内容可滚动到栏后
 - 前后台生命周期感知：退到后台自动断开，回到前台重新连接并刷新
 
 ### 复用 Rust 协议核心
@@ -96,7 +96,7 @@ cd android
 # local.properties 中写入 sdk.dir=/path/to/Android/Sdk
 gradle :protocol:test          # Kotlin postcard + JNI ↔ Rust 互通测试
 gradle :app:assembleDebug      # 产物：app/build/outputs/apk/debug/app-debug.apk
-gradle :app:assembleRelease    # R8 + 资源裁剪，产物约 3.6 MB（两个 ABI）
+gradle :app:assembleRelease    # R8 + 资源裁剪，产物约 3.5 MB（两个 ABI）
 ```
 
 Gradle 构建会自动执行 `cargo ndk`，把 `libkkwd_core.so` 放进 APK。详细说明见 [`android/README.md`](android/README.md)。
@@ -106,7 +106,7 @@ Gradle 构建会自动执行 `cargo ndk`，把 `libkkwd_core.so` 放进 APK。�
 1. 在电脑上运行 `kkwd pair`，终端会列出所有局域网地址并打印二维码；
 2. 打开 Android 客户端，点击“扫描电脑上的二维码”；
 3. App 会逐个测试二维码中的地址，展示每个地址的连接结果；
-4. 选择一个可用的地址即可开始使用。也可以手动粘贴任一地址的 `kkwd1_` 令牌。
+4. 选择一个可用的地址即可开始使用。配对只支持扫码，不提供手动粘贴令牌的入口。
 
 ## 配置文件
 
@@ -285,4 +285,5 @@ cargo test -p kkwd qr::tests           # 终端二维码可被真实解码器读
 - GPU 数据依赖驱动和 sysinfo 后端，个别字段可能缺失或为 0。
 - 所有手机端共享同一 PSK；协议本身没有设备级权限模型。
 - Android 客户端仅支持 64 位 ABI，不支持 Android 7.x 及更早版本。
+- 配对只支持扫描二维码；没有相机或拒绝相机权限时无法完成首次配对。
 - 配对令牌保存在应用私有 DataStore 中（不加密），且已禁用系统备份；请勿在已 root 或不可信设备上使用。

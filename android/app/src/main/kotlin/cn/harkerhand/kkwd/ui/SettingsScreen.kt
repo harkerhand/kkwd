@@ -1,8 +1,10 @@
-// 设置页：服务器管理、刷新策略、主题与关于信息。
+// 设置页：服务器管理与刷新策略。
 
 package cn.harkerhand.kkwd.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,18 +26,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
-import cn.harkerhand.kkwd.data.ThemeMode
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -44,10 +46,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
-import top.yukonga.miuix.kmp.icon.extended.Theme
 import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,10 +62,8 @@ fun SettingsScreen(
     scrollBehavior: ScrollBehavior,
 ) {
     var showServerDialog by remember { mutableStateOf(false) }
-    var showAddDialog by remember { mutableStateOf(false) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var showIntervalDialog by remember { mutableStateOf(false) }
-    var showThemeDialog by remember { mutableStateOf(false) }
     var showAddressDialog by remember { mutableStateOf(false) }
 
     val server = state.currentServer
@@ -74,10 +72,10 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 120.dp),
     ) {
         item {
-            ConnectionCard(state = state, onReconnect = viewModel::reconnect)
+            DeviceCard(state = state, onReconnect = viewModel::reconnect)
         }
 
         item { SectionHeader("服务器") }
@@ -111,9 +109,9 @@ fun SettingsScreen(
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
                     title = "添加服务器",
-                    summary = "粘贴另一台电脑的配对令牌",
+                    summary = "扫描另一台电脑的配对二维码",
                     startIcon = MiuixIcons.Add,
-                    onClick = { showAddDialog = true },
+                    onClick = viewModel::openScanner,
                 )
                 if (server != null) {
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -132,7 +130,7 @@ fun SettingsScreen(
             KkwdCard(insideMargin = PaddingValues(0.dp)) {
                 SwitchRow(
                     title = "自动刷新",
-                    summary = "前台运行时按间隔拉取系统与进程数据",
+                    summary = "停留在进程页时按间隔自动刷新",
                     checked = state.settings.autoRefresh,
                     onCheckedChange = viewModel::setAutoRefresh,
                 )
@@ -151,66 +149,6 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader("外观") }
-        item {
-            KkwdCard(insideMargin = PaddingValues(0.dp)) {
-                SettingsRow(
-                    title = "主题",
-                    summary = "Miuix / HyperOS 风格",
-                    trailingText = when (state.settings.themeMode) {
-                        ThemeMode.System -> "跟随系统"
-                        ThemeMode.Light -> "浅色"
-                        ThemeMode.Dark -> "深色"
-                    },
-                    startIcon = MiuixIcons.Theme,
-                    onClick = { showThemeDialog = true },
-                )
-            }
-        }
-
-        item { SectionHeader("关于") }
-        item {
-            KkwdCard {
-                InfoRow("客户端版本", "0.1.0")
-                InfoRow("协议版本", "v1")
-                InfoRow("传输加密", "Noise NKpsk2 · ChaCha20-Poly1305")
-                InfoRow("网络范围", "仅可信局域网")
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 12.dp),
-                insideMargin = PaddingValues(16.dp),
-                colors = CardDefaults.defaultColors(
-                    color = MiuixTheme.colorScheme.tertiaryContainer,
-                    contentColor = MiuixTheme.colorScheme.onTertiaryContainer,
-                ),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = MiuixIcons.Lock,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MiuixTheme.colorScheme.onTertiaryContainer,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "配对令牌等同于管理员口令",
-                        style = MiuixTheme.textStyles.body1,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "不要在不可信网络中运行 kkwd，也不要把令牌分享给他人。删除电脑上的配置文件会更换密钥，需要重新配对。",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-                )
-            }
-        }
     }
 
     if (state.settings.servers.size > 1) {
@@ -231,19 +169,6 @@ fun SettingsScreen(
     }
 
     OptionDialog(
-        show = showThemeDialog,
-        title = "主题",
-        options = listOf(
-            DialogOption(ThemeMode.System, "跟随系统"),
-            DialogOption(ThemeMode.Light, "浅色"),
-            DialogOption(ThemeMode.Dark, "深色"),
-        ),
-        selected = state.settings.themeMode,
-        onSelect = viewModel::setThemeMode,
-        onDismiss = { showThemeDialog = false },
-    )
-
-    OptionDialog(
         show = showIntervalDialog,
         title = "刷新间隔",
         options = listOf(1000L, 2000L, 3000L, 5000L, 10_000L).map { interval ->
@@ -256,13 +181,6 @@ fun SettingsScreen(
         selected = state.settings.refreshIntervalMs,
         onSelect = viewModel::setRefreshInterval,
         onDismiss = { showIntervalDialog = false },
-    )
-
-    AddServerDialog(
-        show = showAddDialog,
-        onDismiss = { showAddDialog = false },
-        onAdd = viewModel::addServer,
-        onScan = viewModel::openScanner,
     )
 
     if (server != null) {
@@ -289,7 +207,8 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ConnectionCard(state: MainUiState, onReconnect: () -> Unit) {
+private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit) {
+    val info = state.serverInfo
     val (title, color) = when (state.connection) {
         ConnectionState.Connected -> "已连接" to SuccessColor
         ConnectionState.Connecting -> "正在连接" to WarningColor
@@ -298,23 +217,49 @@ private fun ConnectionCard(state: MainUiState, onReconnect: () -> Unit) {
 
     KkwdCard(modifier = Modifier.padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "连接状态",
-                    style = MiuixTheme.textStyles.headline1,
-                )
-                Text(
-                    text = state.connectionError ?: state.currentServer?.label ?: "尚未配置服务器",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (state.connectionError != null) {
-                        MiuixTheme.colorScheme.error
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                    maxLines = 2,
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.ScreenCapture,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                    tint = MiuixTheme.colorScheme.onPrimaryContainer,
                 )
             }
             Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = info?.hostname?.takeIf { it.isNotBlank() } ?: "Windows 电脑",
+                    style = MiuixTheme.textStyles.title3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(info?.osName, info?.osVersion)
+                        .joinToString(" ")
+                        .ifBlank { state.currentServer?.label ?: "等待连接" },
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.connectionError != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = state.connectionError,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             StatusPill(
                 text = title,
                 contentColor = color,

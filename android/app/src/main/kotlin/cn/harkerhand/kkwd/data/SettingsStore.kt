@@ -23,12 +23,6 @@ import org.json.JSONObject
 private val Context.kkwdDataStore by preferencesDataStore(name = "kkwd_settings")
 private val SettingsKey = stringPreferencesKey("settings_json")
 
-enum class ThemeMode {
-    System,
-    Light,
-    Dark,
-}
-
 data class StoredServer(
     val token: String,
     val host: String,
@@ -44,7 +38,6 @@ data class AppSettings(
     val selectedToken: String? = null,
     val autoRefresh: Boolean = true,
     val refreshIntervalMs: Long = 1000,
-    val themeMode: ThemeMode = ThemeMode.System,
 ) {
     val selectedServer: StoredServer?
         get() = servers.firstOrNull { it.token == selectedToken }
@@ -82,7 +75,6 @@ class SettingsRepository(private val context: Context) {
             .put("selectedToken", settings.selectedToken ?: JSONObject.NULL)
             .put("autoRefresh", settings.autoRefresh)
             .put("refreshIntervalMs", settings.refreshIntervalMs)
-            .put("themeMode", settings.themeMode.name)
             .toString()
     }
 
@@ -111,9 +103,6 @@ class SettingsRepository(private val context: Context) {
         } else {
             root.optString("selectedToken").takeIf { it.isNotBlank() }
         }
-        val themeMode = runCatching {
-            ThemeMode.valueOf(root.optString("themeMode", ThemeMode.System.name))
-        }.getOrDefault(ThemeMode.System)
 
         AppSettings(
             servers = servers,
@@ -121,7 +110,6 @@ class SettingsRepository(private val context: Context) {
             autoRefresh = root.optBoolean("autoRefresh", true),
             refreshIntervalMs = root.optLong("refreshIntervalMs", 1000)
                 .coerceIn(500L, 10_000L),
-            themeMode = themeMode,
         )
     }.getOrElse { AppSettings() }
 }

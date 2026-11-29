@@ -245,7 +245,6 @@ private fun ScannerView(
                             )
                             context.startActivity(intent)
                         },
-                        onPasteInstead = onClose,
                     )
                 }
             }
@@ -258,7 +257,6 @@ private fun CameraPermissionContent(
     denied: Boolean,
     onRequest: () -> Unit,
     onOpenSettings: () -> Unit,
-    onPasteInstead: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -285,7 +283,7 @@ private fun CameraPermissionContent(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (denied) {
-                        "相机权限已被拒绝。你可以重新授权，或返回后手动粘贴配对令牌。"
+                        "相机权限已被拒绝。请重新授权，或到系统设置中开启相机权限。"
                     } else {
                         "扫描电脑终端上的二维码需要访问相机。"
                     },
@@ -304,11 +302,6 @@ private fun CameraPermissionContent(
                 TextButton(
                     text = "打开系统设置",
                     onClick = onOpenSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    text = "改为手动粘贴",
-                    onClick = onPasteInstead,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

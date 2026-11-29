@@ -11,9 +11,6 @@ import androidx.lifecycle.viewModelScope
 import cn.harkerhand.kkwd.data.AppSettings
 import cn.harkerhand.kkwd.data.SettingsRepository
 import cn.harkerhand.kkwd.data.StoredServer
-import cn.harkerhand.kkwd.data.ThemeMode
-import cn.harkerhand.kkwd.protocol.BatchRequest
-import cn.harkerhand.kkwd.protocol.KillAction
 import cn.harkerhand.kkwd.protocol.KkwdClient
 import cn.harkerhand.kkwd.protocol.KkwdProtocolException
 import cn.harkerhand.kkwd.protocol.PairingTokens
@@ -24,7 +21,6 @@ import cn.harkerhand.kkwd.protocol.Response
 import cn.harkerhand.kkwd.protocol.ServerInfo
 import cn.harkerhand.kkwd.protocol.SortKey
 import cn.harkerhand.kkwd.protocol.SortOrder
-import cn.harkerhand.kkwd.protocol.SystemResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,16 +56,12 @@ data class MainUiState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionError: String? = null,
     val serverInfo: ServerInfo? = null,
-    val system: SystemResponse? = null,
     val processes: List<ProcessInfo> = emptyList(),
     val processTotal: Int = 0,
     val processFilter: ProcessFilter = ProcessFilter(),
     val processLoading: Boolean = false,
     val loadingMore: Boolean = false,
     val refreshing: Boolean = false,
-    val selectedPids: Set<Long> = emptySet(),
-    val selectionMode: Boolean = false,
-    val lastUpdatedMs: Long? = null,
     val showScanner: Boolean = false,
 ) {
     val currentServer: StoredServer?
@@ -169,14 +161,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 connection = ConnectionState.Connecting,
                 connectionError = null,
                 serverInfo = null,
-                system = null,
                 processes = emptyList(),
                 processTotal = 0,
                 processLoading = false,
                 loadingMore = false,
-                selectedPids = emptySet(),
-                selectionMode = false,
-                lastUpdatedMs = null,
             )
         }
 
@@ -199,15 +187,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 connection = ConnectionState.Disconnected,
                 connectionError = null,
                 serverInfo = null,
-                system = null,
                 processes = emptyList(),
                 processTotal = 0,
                 processLoading = false,
                 loadingMore = false,
                 refreshing = false,
-                selectedPids = emptySet(),
-                selectionMode = false,
-                lastUpdatedMs = null,
             )
         }
     }
@@ -239,7 +223,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 backoffMs = 1_000L
 
-                fetchSystem(local)
                 if (processScreenVisible) {
                     fetchProcesses(local, append = false, reset = true, showLoading = true)
                 }
@@ -249,12 +232,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // 手动请求失败时会把 client 置空；即使关闭了自动刷新，
                     // 也要在下一个 tick 退出内层循环并由外层重新连接。
                     if (client !== local) return
-                    if (!settings.autoRefresh) continue
+                    if (!settings.autoRefresh || !processScreenVisible) continue
 
-                    fetchSystem(local)
-                    if (processScreenVisible) {
-                        fetchProcesses(local, append = false, reset = false, showLoading = false)
-                    }
+                    fetchProcesses(local, append = false, reset = false, showLoading = false)
                 }
             } catch (cancel: CancellationException) {
                 runCatching { local?.close() }
@@ -282,17 +262,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is Response.Error -> throw KkwdProtocolException("服务端错误：${response.message}")
             else -> throw KkwdProtocolException("服务端返回了意外的响应")
         }
-
-    private fun fetchSystem(connection: KkwdClient) {
-        when (val response = connection.request(Request.System)) {
-            is Response.System -> _uiState.update {
-                it.copy(system = response.system, lastUpdatedMs = System.currentTimeMillis())
-            }
-
-            is Response.Error -> throw KkwdProtocolException("服务端错误：${response.message}")
-            else -> throw KkwdProtocolException("服务端返回了意外的响应")
-        }
-    }
 
     private suspend fun fetchProcesses(
         connection: KkwdClient,
@@ -337,7 +306,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             processTotal = page.total,
                             processLoading = false,
                             loadingMore = false,
-                            lastUpdatedMs = System.currentTimeMillis(),
                         )
                     }
                 }
@@ -412,12 +380,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.update { it.copy(themeMode = mode) }
-        }
-    }
-
     /** 修改已保存服务器的地址，保留原有密钥并重新编码令牌。 */
     fun updateServerAddress(server: StoredServer, host: String, port: Int) {
         val normalizedHost = host.trim().let {
@@ -472,10 +434,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(refreshing = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                fetchSystem(current)
-                if (processScreenVisible) {
-                    fetchProcesses(current, append = false, reset = true, showLoading = false)
-                }
+                fetchProcesses(current, append = false, reset = true, showLoading = false)
             } catch (error: Exception) {
                 emitMessage(error.message ?: "刷新失败")
                 invalidateConnection(current, error)
@@ -555,65 +514,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // -----------------------------------------------------------------------
-    // 选择与进程操作
+    // 进程操作
     // -----------------------------------------------------------------------
-
-    fun beginSelectionMode() {
-        _uiState.update { it.copy(selectionMode = true) }
-    }
-
-    fun toggleSelection(pid: Long) {
-        _uiState.update { state ->
-            val selected = state.selectedPids
-            val next = if (pid in selected) selected - pid else selected + pid
-            state.copy(selectedPids = next, selectionMode = true)
-        }
-    }
-
-    fun selectAllLoaded() {
-        _uiState.update {
-            it.copy(
-                selectedPids = it.processes.map(ProcessInfo::pid).toSet(),
-                selectionMode = true,
-            )
-        }
-    }
-
-    fun clearSelection() {
-        _uiState.update { it.copy(selectedPids = emptySet(), selectionMode = false) }
-    }
 
     fun stopProcess(pid: Long) = requestAction(Request.Stop(pid))
 
     fun killProcess(pid: Long) = requestAction(Request.Kill(pid))
-
-    fun batchAction(action: KillAction, pids: List<Long>) {
-        if (pids.isEmpty()) return
-        val current = client
-        if (current == null) {
-            emitMessage("尚未连接服务器")
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                when (val response = current.request(Request.Batch(BatchRequest(action, pids)))) {
-                    is Response.Batch -> {
-                        val results = response.response.results
-                        val succeeded = results.count { it.success }
-                        emitMessage("批量操作完成：成功 $succeeded / ${results.size} 个")
-                    }
-
-                    is Response.Error -> emitMessage("服务端错误：${response.message}")
-                    else -> emitMessage("服务端返回了意外的响应")
-                }
-                clearSelection()
-                refreshAfterAction(current)
-            } catch (error: Exception) {
-                emitMessage(error.message ?: "批量操作失败")
-                invalidateConnection(current, error)
-            }
-        }
-    }
 
     private fun requestAction(request: Request) {
         val current = client
@@ -637,11 +543,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshAfterAction(current: KkwdClient) {
-        runCatching { fetchSystem(current) }
-        if (processScreenVisible) {
-            runCatching {
-                fetchProcesses(current, append = false, reset = false, showLoading = false)
-            }
+        runCatching {
+            fetchProcesses(current, append = false, reset = false, showLoading = false)
         }
     }
 

@@ -1,31 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 扁平风格的 Windows 电脑标志：显示器 + 四格窗口 + 底座。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 显示器外框 -->
+    <!-- 显示器外壳（限制在自适应图标安全区内） -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M32,32 h44 a8,8 0 0 1 8,8 v28 a8,8 0 0 1 -8,8 h-44 a8,8 0 0 1 -8,-8 v-28 a8,8 0 0 1 8,-8 z" />
+        android:pathData="M36,34 h36 a7,7 0 0 1 7,7 v18 a7,7 0 0 1 -7,7 h-36 a7,7 0 0 1 -7,-7 v-18 a7,7 0 0 1 7,-7 z" />
 
-    <!-- 屏幕底色 -->
+    <!-- 屏幕上的四格窗口，用背景色镂空 -->
     <path
         android:fillColor="#FF3482FF"
-        android:pathData="M32,40 h44 a2,2 0 0 1 2,2 v24 a2,2 0 0 1 -2,2 h-44 a2,2 0 0 1 -2,-2 v-24 a2,2 0 0 1 2,-2 z" />
+        android:pathData="M39,39 h13 v9 h-13 z M56,39 h13 v9 h-13 z M39,52 h13 v9 h-13 z M56,52 h13 v9 h-13 z" />
 
-    <!-- 心跳 / 监控曲线 -->
+    <!-- 支架 -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M33,56 L43,56 L47,47 L53,64 L58,52 L62,56 L75,56"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="3" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M51,66 h6 v8 h-6 z" />
 
     <!-- 底座 -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M49,78 h10 v5 h13 v4 h-36 v-4 h13 z" />
+        android:pathData="M40,74 h28 a2.5,2.5 0 0 1 2.5,2.5 v0 a2.5,2.5 0 0 1 -2.5,2.5 h-28 a2.5,2.5 0 0 1 -2.5,-2.5 v0 a2.5,2.5 0 0 1 2.5,-2.5 z" />
 </vector>

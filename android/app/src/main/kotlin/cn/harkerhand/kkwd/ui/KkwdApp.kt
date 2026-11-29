@@ -23,7 +23,7 @@ fun KkwdApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    KkwdTheme(state.settings.themeMode) {
+    KkwdTheme {
         LaunchedEffect(viewModel) {
             viewModel.messages.collect { message ->
                 snackbarHostState.showSnackbar(message)

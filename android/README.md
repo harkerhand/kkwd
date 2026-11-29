@@ -4,13 +4,13 @@ Miuix（HyperOS / MIUI 风格）Android 客户端，通过局域网连接 Window
 
 ## 功能
 
-- **概览**：设备信息、CPU 总负载与每核柱状图、内存 / 交换区、GPU、开机时长、连接状态
-- **进程**：模糊搜索、按 CPU / 内存 / 名称 / 运行时长 / PID 排序、增量分页、多选、批量优雅结束 / 强制结束
+- **进程**：模糊搜索、按 CPU / 内存 / 名称排序、增量分页、单个进程优雅结束 / 强制结束
 - **扫码配对**：CameraX + ZXing 扫码；二维码包含电脑全部局域网地址
 - **连接测试**：扫码后逐个执行 Noise 握手 + ServerInfo 请求，展示每个地址的可连接状态，由用户选择
-- **设置**：多服务器切换、添加 / 移除配对、修改服务器地址与端口、自动刷新开关与间隔、系统 / 浅色 / 深色主题
+- **设置**：电脑主机名 / 系统版本与连接状态、多服务器切换、扫码添加 / 移除配对、修改服务器地址与端口、自动刷新开关与间隔
+- **悬浮底栏**：Miuix `FloatingNavigationBar` 悬浮导航栏 + 半透明玻璃质感，贴在系统导航栏上方，内容可滚动到栏后
 - **生命周期**：前台自动轮询，退到后台主动断开，回到前台重连
-- **Material 无关**：界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.4，不引入 Material3
+- **Material 无关**：界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.4，不引入 Material3；深浅色固定跟随系统
 
 ## 架构
 
@@ -25,9 +25,9 @@ android/
 │   ├── NativeKkwdClient JNI 绑定与 .so 加载
 │   └── KkwdClient       连接包装、请求串行化
 └── app/                 Android + Miuix UI
-    ├── MainViewModel    连接轮询、进程分页、选择与操作状态
+    ├── MainViewModel    连接轮询、进程分页与操作状态
     ├── data/            DataStore 设置
-    └── ui/              概览 / 进程 / 设置 / 配对页
+    └── ui/              进程 / 设置 / 配对页
 ```
 
 **协议不在 Kotlin 中重写。** `android/rust` 直接依赖仓库根目录的 `shared/`，用 `cargo-ndk` 编译成 `libkkwd_core.so`：
@@ -110,7 +110,7 @@ app/build/outputs/apk/debug/app-debug.apk
 app/build/outputs/apk/release/app-release.apk   # 配置签名后
 ```
 
-当前 Release 约 **3.6 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
+当前 Release 约 **3.5 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
 
 ### Release 签名
 
@@ -143,7 +143,7 @@ KEY_PASSWORD=******
 - `compileSdk` 使用 AGP 9 的新 DSL：`release(37) { minorApiLevel = 2 }`；依赖（Compose 1.12、AndroidX、Miuix）要求 API 37。
 - `:app:cargoNdkBuild` 任务在 `preBuild` 前执行，把 `.so` 输出到 `app/build/rustJniLibs/`，再作为 `jniLibs` 源目录打包。
 - R8 通过 `proguard-rules.pro` 保留 `NativeKkwdClient` 类名和三个 native 方法名。
-- 扫码使用 `androidx.camera` + `com.google.zxing:core`，不引入 GMS / ML Kit；相机权限是可选的，没有相机时仍可手动粘贴令牌。
+- 扫码使用 `androidx.camera` + `com.google.zxing:core`，不引入 GMS / ML Kit；配对只支持扫码，没有相机或拒绝权限时无法完成首次配对。
 
 ## 测试
 
@@ -172,6 +172,6 @@ KEY_PASSWORD=******
 ## 已知限制
 
 - 仅支持 64 位 ABI 与 Android 8.0+。
-- 扫码需要相机权限；没有相机或拒绝权限时仍可手动粘贴令牌。
+- 配对只支持扫码；没有相机或拒绝权限时无法添加新服务器。
 - 进程操作依赖 Windows 服务端实现：`stop` 仅对带顶层窗口的 GUI 进程有效。
 - Miuix 仍处于实验阶段，升级版本时 API 可能变化。

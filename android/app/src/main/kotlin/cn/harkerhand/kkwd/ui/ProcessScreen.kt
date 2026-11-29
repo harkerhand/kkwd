@@ -1,4 +1,4 @@
-// 进程页：搜索、排序、分页、多选与结束进程。
+// 进程页：搜索、排序、分页与结束单个进程。
 
 package cn.harkerhand.kkwd.ui
 
@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,7 +47,6 @@ import cn.harkerhand.kkwd.protocol.SortOrder
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -75,8 +73,6 @@ private val sortLabels: List<Pair<SortKey, String>> = listOf(
     SortKey.Cpu to "CPU",
     SortKey.Memory to "内存",
     SortKey.Name to "名称",
-    SortKey.RunTime to "运行时长",
-    SortKey.Pid to "PID",
 )
 
 @Composable
@@ -87,7 +83,6 @@ fun ProcessScreen(
 ) {
     var detailProcess by remember { mutableStateOf<ProcessInfo?>(null) }
     var pendingSingle by remember { mutableStateOf<Pair<ProcessInfo, KillAction>?>(null) }
-    var pendingBatch by remember { mutableStateOf<KillAction?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.onProcessScreenVisible(true)
@@ -96,33 +91,20 @@ fun ProcessScreen(
         onDispose { viewModel.onProcessScreenVisible(false) }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ProcessToolbar(
-                state = state,
-                onSearchChange = viewModel::updateSearch,
-                onSort = viewModel::setSort,
-                onToggleOrder = viewModel::toggleOrder,
-            )
+    Column(Modifier.fillMaxSize()) {
+        ProcessToolbar(
+            state = state,
+            onSearchChange = viewModel::updateSearch,
+            onSort = viewModel::setSort,
+            onToggleOrder = viewModel::toggleOrder,
+        )
 
-            ProcessList(
-                state = state,
-                viewModel = viewModel,
-                scrollBehavior = scrollBehavior,
-                onOpen = { detailProcess = it },
-                onToggle = viewModel::toggleSelection,
-                onLongPress = viewModel::toggleSelection,
-            )
-        }
-
-        if (state.selectionMode) {
-            BatchActionBar(
-                count = state.selectedPids.size,
-                onStop = { pendingBatch = KillAction.Stop },
-                onKill = { pendingBatch = KillAction.Kill },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        ProcessList(
+            state = state,
+            viewModel = viewModel,
+            scrollBehavior = scrollBehavior,
+            onOpen = { detailProcess = it },
+        )
     }
 
     if (detailProcess != null) {
@@ -163,26 +145,6 @@ fun ProcessScreen(
             }
         },
         onDismiss = { pendingSingle = null },
-    )
-
-    val batch = pendingBatch
-    ConfirmDialog(
-        show = batch != null,
-        title = if (batch == KillAction.Kill) "批量强制结束" else "批量优雅结束",
-        summary = "确定要对已选择的 ${state.selectedPids.size} 个进程执行" +
-            (if (batch == KillAction.Kill) "强制结束" else "优雅结束") +
-            "吗？\n\n" +
-            (if (batch == KillAction.Kill) {
-                "未保存的数据可能丢失。"
-            } else {
-                "没有顶层窗口的进程可能无法通过这种方式结束。"
-            }),
-        confirmText = if (batch == KillAction.Kill) "强制结束" else "结束",
-        destructive = batch == KillAction.Kill,
-        onConfirm = {
-            batch?.let { viewModel.batchAction(it, state.selectedPids.toList()) }
-        },
-        onDismiss = { pendingBatch = null },
     )
 }
 
@@ -254,14 +216,6 @@ private fun ProcessToolbar(
                 onClick = onToggleOrder,
             )
         }
-        if (state.selectionMode) {
-            Text(
-                text = "点击进程可加选或取消，长按同样有效",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
     }
 }
 
@@ -310,8 +264,6 @@ private fun ProcessList(
     viewModel: MainViewModel,
     scrollBehavior: ScrollBehavior,
     onOpen: (ProcessInfo) -> Unit,
-    onToggle: (Long) -> Unit,
-    onLongPress: (Long) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val pullState = rememberPullToRefreshState()
@@ -343,7 +295,7 @@ private fun ProcessList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = 2.dp,
-                bottom = if (state.selectionMode) 96.dp else 24.dp,
+                bottom = 120.dp,
             ),
         ) {
             when {
@@ -364,12 +316,7 @@ private fun ProcessList(
                     items(state.processes, key = { it.pid }) { process ->
                         ProcessCard(
                             process = process,
-                            selectionMode = state.selectionMode,
-                            selected = process.pid in state.selectedPids,
-                            onClick = {
-                                if (state.selectionMode) onToggle(process.pid) else onOpen(process)
-                            },
-                            onLongPress = { onLongPress(process.pid) },
+                            onClick = { onOpen(process) },
                         )
                     }
                     if (state.loadingMore) {
@@ -385,10 +332,7 @@ private fun ProcessList(
 @Composable
 private fun ProcessCard(
     process: ProcessInfo,
-    selectionMode: Boolean,
-    selected: Boolean,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
 ) {
     val cpuColor = when {
         process.cpuUsage >= 80f -> DangerColor
@@ -404,17 +348,8 @@ private fun ProcessCard(
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
         onClick = onClick,
-        onLongPress = onLongPress,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selectionMode) {
-                Checkbox(
-                    state = ToggleableState(selected),
-                    onClick = null,
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -473,48 +408,12 @@ private fun ProcessCard(
                 }
             }
 
-            if (!selectionMode) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = MiuixIcons.ChevronForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BatchActionBar(
-    count: Int,
-    onStop: () -> Unit,
-    onKill: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "已选 $count 个进程",
-                modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.body1,
-            )
-            TextButton(
-                text = "优雅结束",
-                onClick = onStop,
-                enabled = count > 0,
-            )
-            TextButton(
-                text = "强制结束",
-                onClick = onKill,
-                enabled = count > 0,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = MiuixIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
         }
     }

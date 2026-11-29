@@ -2,8 +2,6 @@
 
 package cn.harkerhand.kkwd.ui
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,40 +20,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cn.harkerhand.kkwd.ConnectionState
-import cn.harkerhand.kkwd.protocol.PairingTokens
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -208,188 +192,6 @@ fun SwitchRow(
             Switch(checked = checked, onCheckedChange = onCheckedChange)
         },
     )
-}
-
-@Composable
-fun ConnectionBanner(
-    state: ConnectionState,
-    error: String?,
-    onRetry: () -> Unit,
-) {
-    if (state == ConnectionState.Connected) return
-
-    val connecting = state == ConnectionState.Connecting
-    val container = if (connecting) {
-        MiuixTheme.colorScheme.secondaryContainer
-    } else {
-        MiuixTheme.colorScheme.errorContainer
-    }
-    val content = if (connecting) {
-        MiuixTheme.colorScheme.onSecondaryContainer
-    } else {
-        MiuixTheme.colorScheme.onErrorContainer
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        colors = CardDefaults.defaultColors(
-            color = container,
-            contentColor = content,
-        ),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (connecting) {
-                CircularProgressIndicator(
-                    size = 18.dp,
-                    strokeWidth = 2.dp,
-                    colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                            foregroundColor = MiuixTheme.colorScheme.primary,
-                        ),
-                )
-            } else {
-                Icon(
-                    imageVector = MiuixIcons.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MiuixTheme.colorScheme.error,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (connecting) "正在连接服务器" else "连接已断开",
-                    style = MiuixTheme.textStyles.body1,
-                    color = content,
-                )
-                Text(
-                    text = if (connecting) "正在完成加密握手…" else (error ?: "点击重试"),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = content.copy(alpha = 0.72f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (!connecting) {
-                TextButton(
-                    text = "重试",
-                    onClick = onRetry,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
-    }
-}
-
-/** 添加服务器的令牌输入对话框。 */
-@Composable
-fun AddServerDialog(
-    show: Boolean,
-    onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
-    onScan: (() -> Unit)? = null,
-) {
-    var token by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-
-    LaunchedEffect(show) {
-        if (show) {
-            token = ""
-            error = null
-        }
-    }
-
-    OverlayDialog(
-        show = show,
-        title = "添加服务器",
-        summary = "粘贴电脑上 `kkwd pair` 输出的配对令牌。",
-        onDismissRequest = onDismiss,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            TextField(
-                value = token,
-                onValueChange = {
-                    token = it
-                    error = null
-                },
-                label = "kkwd1_…",
-                useLabelAsPlaceholder = true,
-                minLines = 3,
-                maxLines = 6,
-                textStyle = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    text = "从剪贴板粘贴",
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val pasted = clipboard.primaryClip
-                            ?.takeIf { it.itemCount > 0 }
-                            ?.getItemAt(0)
-                            ?.coerceToText(context)
-                            ?.toString()
-                            .orEmpty()
-                        if (pasted.isNotBlank()) {
-                            token = pasted.trim()
-                            error = null
-                        }
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-                if (onScan != null) {
-                    TextButton(
-                        text = "扫码添加",
-                        onClick = {
-                            onDismiss()
-                            onScan()
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
-            }
-
-            if (error != null) {
-                Text(
-                    text = error.orEmpty(),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(),
-                ) {
-                    Text("取消")
-                }
-                Button(
-                    onClick = {
-                        val trimmed = token.trim()
-                        val decoded = runCatching { PairingTokens.decode(trimmed) }
-                        if (decoded.isFailure) {
-                            error = decoded.exceptionOrNull()?.message ?: "配对令牌无效"
-                        } else {
-                            onAdd(trimmed)
-                            onDismiss()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = token.isNotBlank(),
-                ) {
-                    Text("添加")
-                }
-            }
-        }
-    }
 }
 
 data class DialogOption<T>(
