@@ -273,6 +273,8 @@ pub struct ProcessQuery {
     /// 0 表示不限制。
     pub limit: usize,
     pub offset: usize,
+    /// 收藏的可执行文件名关键词；包含匹配，命中的进程排在最前面。
+    pub favorites: Vec<String>,
 }
 
 /// 结束方式：`stop` 尽量优雅（Windows 上发 WM_CLOSE），`kill` 强制终止。

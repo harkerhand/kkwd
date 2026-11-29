@@ -124,6 +124,7 @@ data class ProcessQuery(
     val order: SortOrder = SortOrder.Asc,
     val limit: Int = 0,
     val offset: Int = 0,
+    val favorites: List<String> = emptyList(),
 )
 
 /** 结束方式：优雅结束或强制结束。 */

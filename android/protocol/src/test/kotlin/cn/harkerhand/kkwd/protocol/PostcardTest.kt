@@ -24,13 +24,14 @@ class PostcardTest {
             "0501040102ac02f0a204" to Request.Batch(
                 BatchRequest(KillAction.Kill, listOf(1, 2, 300, 70_000)),
             ),
-            "02010be6b58be8af95207465737402013264" to Request.Processes(
+            "02010be6b58be8af95207465737402013264010a6368726f6d652e657865" to Request.Processes(
                 ProcessQuery(
                     q = "测试 test",
                     sort = SortKey.Cpu,
                     order = SortOrder.Desc,
                     limit = 50,
                     offset = 100,
+                    favorites = listOf("chrome.exe"),
                 ),
             ),
         )

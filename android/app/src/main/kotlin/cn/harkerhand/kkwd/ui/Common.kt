@@ -14,13 +14,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,22 +42,17 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-@Composable
-fun SectionHeader(text: String) {
-    SmallTitle(
-        text = text,
-        modifier = Modifier.padding(start = 26.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-    )
-}
 
 @Composable
 fun KkwdCard(
@@ -213,6 +215,7 @@ fun <T> OptionDialog(
         show = show,
         title = title,
         onDismissRequest = onDismiss,
+        largeScreen = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, option ->
@@ -259,6 +262,7 @@ fun ConfirmDialog(
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
+        largeScreen = true,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -288,6 +292,105 @@ fun ConfirmDialog(
             ) {
                 Text(confirmText)
             }
+        }
+    }
+}
+
+/** 进程收藏编辑对话框：手动添加关键词，或删除已有条目。 */
+@Composable
+fun FavoritesDialog(
+    show: Boolean,
+    favorites: List<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var keyword by remember { mutableStateOf("") }
+
+    LaunchedEffect(show) {
+        if (show) keyword = ""
+    }
+
+    OverlayDialog(
+        show = show,
+        title = "进程收藏",
+        onDismissRequest = onDismiss,
+        largeScreen = true,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    label = "可执行文件名关键词",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        val trimmed = keyword.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAdd(trimmed)
+                            keyword = ""
+                        }
+                    },
+                    enabled = keyword.isNotBlank(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text("添加")
+                }
+            }
+
+            if (favorites.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    favorites.forEachIndexed { index, favorite ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = favorite,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body1,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            IconButton(onClick = { onRemove(favorite) }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Delete,
+                                    contentDescription = "删除",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MiuixTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (index != favorites.lastIndex) {
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            TextButton(
+                text = "关闭",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

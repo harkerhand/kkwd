@@ -38,6 +38,8 @@ data class AppSettings(
     val selectedToken: String? = null,
     val autoRefresh: Boolean = true,
     val refreshIntervalMs: Long = 1000,
+    /** 收藏的可执行文件名关键词，包含匹配并置顶。 */
+    val favorites: List<String> = emptyList(),
 ) {
     val selectedServer: StoredServer?
         get() = servers.firstOrNull { it.token == selectedToken }
@@ -70,11 +72,14 @@ class SettingsRepository(private val context: Context) {
                     .put("addedAt", server.addedAt),
             )
         }
+        val favorites = JSONArray()
+        settings.favorites.forEach(favorites::put)
         return JSONObject()
             .put("servers", servers)
             .put("selectedToken", settings.selectedToken ?: JSONObject.NULL)
             .put("autoRefresh", settings.autoRefresh)
             .put("refreshIntervalMs", settings.refreshIntervalMs)
+            .put("favorites", favorites)
             .toString()
     }
 
@@ -103,6 +108,17 @@ class SettingsRepository(private val context: Context) {
         } else {
             root.optString("selectedToken").takeIf { it.isNotBlank() }
         }
+        val rawFavorites = root.optJSONArray("favorites") ?: JSONArray()
+        val favorites = mutableListOf<String>()
+        for (index in 0 until rawFavorites.length()) {
+            val keyword = rawFavorites.optString(index).trim()
+            if (
+                keyword.isNotEmpty() &&
+                favorites.none { it.equals(keyword, ignoreCase = true) }
+            ) {
+                favorites.add(keyword)
+            }
+        }
 
         AppSettings(
             servers = servers,
@@ -110,6 +126,7 @@ class SettingsRepository(private val context: Context) {
             autoRefresh = root.optBoolean("autoRefresh", true),
             refreshIntervalMs = root.optLong("refreshIntervalMs", 1000)
                 .coerceIn(500L, 10_000L),
+            favorites = favorites,
         )
     }.getOrElse { AppSettings() }
 }

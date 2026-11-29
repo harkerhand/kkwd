@@ -268,6 +268,8 @@ internal fun encodeRequest(request: Request): ByteArray = PostcardWriter().apply
             writeU32(request.query.order.ordinal.toLong())
             writeUSize(request.query.limit)
             writeUSize(request.query.offset)
+            writeUSize(request.query.favorites.size)
+            request.query.favorites.forEach { writeString(it) }
         }
         is Request.Stop -> {
             writeU32(3)

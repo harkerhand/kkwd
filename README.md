@@ -63,7 +63,9 @@ set KKWD_CONFIG=D:\kkwd\config.toml
 功能：
 
 - **进程**：模糊搜索、CPU / 内存 / 名称排序、增量分页、单个进程优雅结束 / 强制结束
+- **收藏**：长按进程或手动输入可执行文件名关键词，包含匹配的进程置顶显示；下拉刷新后自动回到列表顶部
 - **设置**：电脑主机名 / 系统版本与连接状态、多服务器切换、扫码添加 / 移除配对、修改服务器地址与端口、自动刷新与间隔；深浅色固定跟随系统
+- **弹窗**：统一居中显示，不使用底部弹出样式
 - **扫码**：CameraX + ZXing 自绘扫码界面，不依赖 Google Play 服务；扫码后自动测试所有地址并展示结果
 - **悬浮底栏**：Miuix 悬浮导航栏 + 半透明玻璃质感，贴近系统导航栏，内容可滚动到栏后
 - 前后台生命周期感知：退到后台自动断开，回到前台重新连接并刷新
@@ -202,7 +204,7 @@ TCP 流上的每条 Noise 消息：
 enum Request {
     ServerInfo,
     System,
-    Processes(ProcessQuery),   // q / sort / order / limit / offset
+    Processes(ProcessQuery),   // q / sort / order / limit / offset / favorites
     Stop { pid: u32 },         // WM_CLOSE
     Kill { pid: u32 },         // TerminateProcess
     Batch(BatchRequest),       // action: stop|kill, pids
@@ -219,6 +221,8 @@ enum Response {
     Error(String),
 }
 ```
+
+`ProcessQuery.favorites` 是收藏关键词列表。服务端按可执行文件名做不区分大小写的包含匹配，并在排序前把命中的进程置顶，因此分页后的每一页都会保持收藏优先。
 
 完整字段见 `shared/src/lib.rs`。
 

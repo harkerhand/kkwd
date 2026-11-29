@@ -62,6 +62,8 @@ data class MainUiState(
     val processLoading: Boolean = false,
     val loadingMore: Boolean = false,
     val refreshing: Boolean = false,
+    /** 全量重置列表时递增，界面据此回到顶部。 */
+    val processListResetToken: Long = 0,
     val showScanner: Boolean = false,
 ) {
     val currentServer: StoredServer?
@@ -268,6 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         append: Boolean,
         reset: Boolean,
         showLoading: Boolean,
+        favorites: List<String>? = null,
     ) = processMutex.withLock {
         val snapshot = _uiState.value
         val filter = snapshot.processFilter
@@ -291,6 +294,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 order = filter.order,
                 limit = limit,
                 offset = offset,
+                favorites = favorites ?: settings.favorites,
             )
             when (val response = connection.request(Request.Processes(query))) {
                 is Response.Processes -> {
@@ -306,6 +310,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             processTotal = page.total,
                             processLoading = false,
                             loadingMore = false,
+                            processListResetToken = if (!append && reset) {
+                                state.processListResetToken + 1
+                            } else {
+                                state.processListResetToken
+                            },
                         )
                     }
                 }
@@ -503,14 +512,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun refreshProcessList(reset: Boolean) {
+    private suspend fun refreshProcessList(
+        reset: Boolean,
+        favorites: List<String>? = null,
+    ) {
         val current = client ?: return
         runCatching {
-            fetchProcesses(current, append = false, reset = reset, showLoading = true)
+            fetchProcesses(
+                current,
+                append = false,
+                reset = reset,
+                showLoading = true,
+                favorites = favorites,
+            )
         }.onFailure { error ->
             emitMessage(error.message ?: "刷新进程失败")
             invalidateConnection(current, error)
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // 进程收藏
+    // -----------------------------------------------------------------------
+
+    /** 长按进程时切换收藏；按可执行文件名保存，包含匹配。 */
+    fun toggleFavorite(process: ProcessInfo) {
+        val fileName = executableFileName(process).trim()
+        if (fileName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = settings.favorites
+            val matched = current.filter {
+                it.isNotBlank() && fileName.contains(it, ignoreCase = true)
+            }
+            val next = if (matched.isEmpty()) current + fileName else current - matched.toSet()
+            repository.update { it.copy(favorites = next) }
+            applyFavorites(next)
+            emitMessage(if (matched.isEmpty()) "已收藏 $fileName" else "已取消收藏 $fileName")
+            refreshProcessList(reset = true, favorites = next)
+        }
+    }
+
+    /** 手动添加收藏关键词。 */
+    fun addFavorite(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = settings.favorites
+            if (current.any { it.equals(trimmed, ignoreCase = true) }) return@launch
+            val next = current + trimmed
+            repository.update { it.copy(favorites = next) }
+            applyFavorites(next)
+            refreshProcessList(reset = true, favorites = next)
+        }
+    }
+
+    fun removeFavorite(keyword: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = settings.favorites
+            val next = current.filterNot { it.equals(keyword, ignoreCase = true) }
+            if (next.size == current.size) return@launch
+            repository.update { it.copy(favorites = next) }
+            applyFavorites(next)
+            refreshProcessList(reset = true, favorites = next)
+        }
+    }
+
+    /** 立即同步收藏到本地状态，避免 DataStore Flow 尚未回调时继续使用旧值。 */
+    private fun applyFavorites(favorites: List<String>) {
+        settings = settings.copy(favorites = favorites)
+        _uiState.update { it.copy(settings = it.settings.copy(favorites = favorites)) }
     }
 
     // -----------------------------------------------------------------------

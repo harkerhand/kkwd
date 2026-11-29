@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +33,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -43,6 +46,7 @@ fun MainScreen(
     snackbarHostState: SnackbarHostState,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showFavoritesDialog by remember { mutableStateOf(false) }
     val processScroll = MiuixScrollBehavior(rememberTopAppBarState())
     val settingsScroll = MiuixScrollBehavior(rememberTopAppBarState())
 
@@ -54,6 +58,12 @@ fun MainScreen(
                         title = "进程",
                         subtitle = "共 ${state.processTotal} 个",
                         actions = {
+                            IconButton(onClick = { showFavoritesDialog = true }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Favorites,
+                                    contentDescription = "进程收藏",
+                                )
+                            }
                             IconButton(onClick = viewModel::refreshNow) {
                                 Icon(
                                     imageVector = MiuixIcons.Refresh,
@@ -127,5 +137,13 @@ fun MainScreen(
                 )
             }
         }
+
+        FavoritesDialog(
+            show = showFavoritesDialog,
+            favorites = state.settings.favorites,
+            onAdd = viewModel::addFavorite,
+            onRemove = viewModel::removeFavorite,
+            onDismiss = { showFavoritesDialog = false },
+        )
     }
 }

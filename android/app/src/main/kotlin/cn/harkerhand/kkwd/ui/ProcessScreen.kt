@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
+import cn.harkerhand.kkwd.matchesFavorite
 import cn.harkerhand.kkwd.protocol.KillAction
 import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.SortKey
@@ -60,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Clear
+import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.SearchDevice
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -68,6 +70,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private val WarningColor = Color(0xFFFF9F0A)
 private val DangerColor = Color(0xFFE94634)
+private val FavoriteColor = Color(0xFFFFB300)
 
 private val sortLabels: List<Pair<SortKey, String>> = listOf(
     SortKey.Cpu to "CPU",
@@ -104,6 +107,7 @@ fun ProcessScreen(
             viewModel = viewModel,
             scrollBehavior = scrollBehavior,
             onOpen = { detailProcess = it },
+            onToggleFavorite = viewModel::toggleFavorite,
         )
     }
 
@@ -126,13 +130,8 @@ fun ProcessScreen(
             KillAction.Kill -> "强制结束进程"
             null -> ""
         },
-        summary = single?.let { (process, action) ->
-            val warning = if (action == KillAction.Kill) {
-                "强制结束会让进程立即丢失未保存的数据。"
-            } else {
-                "优雅结束会向窗口发送 WM_CLOSE，仅对带顶层窗口的 GUI 进程有效。"
-            }
-            "确定要结束 “${process.name}”（PID ${process.pid}）吗？\n\n$warning"
+        summary = single?.let { (process, _) ->
+            "确定要结束 “${process.name}”（PID ${process.pid}）吗？"
         }.orEmpty(),
         confirmText = if (single?.second == KillAction.Kill) "强制结束" else "结束",
         destructive = single?.second == KillAction.Kill,
@@ -264,9 +263,17 @@ private fun ProcessList(
     viewModel: MainViewModel,
     scrollBehavior: ScrollBehavior,
     onOpen: (ProcessInfo) -> Unit,
+    onToggleFavorite: (ProcessInfo) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val pullState = rememberPullToRefreshState()
+
+    // 下拉刷新、搜索、排序都会触发全量重置；数据回来后直接回到顶部。
+    LaunchedEffect(state.processListResetToken) {
+        if (state.processListResetToken > 0 && state.processes.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -316,7 +323,9 @@ private fun ProcessList(
                     items(state.processes, key = { it.pid }) { process ->
                         ProcessCard(
                             process = process,
+                            favorite = process.matchesFavorite(state.settings.favorites),
                             onClick = { onOpen(process) },
+                            onLongPress = { onToggleFavorite(process) },
                         )
                     }
                     if (state.loadingMore) {
@@ -332,7 +341,9 @@ private fun ProcessList(
 @Composable
 private fun ProcessCard(
     process: ProcessInfo,
+    favorite: Boolean,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val cpuColor = when {
         process.cpuUsage >= 80f -> DangerColor
@@ -348,10 +359,20 @@ private fun ProcessCard(
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
         onClick = onClick,
+        onLongPress = onLongPress,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (favorite) {
+                        Icon(
+                            imageVector = MiuixIcons.FavoritesFill,
+                            contentDescription = "已收藏",
+                            modifier = Modifier.size(14.dp),
+                            tint = FavoriteColor,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(
                         text = process.name.ifBlank { "(未命名)" },
                         modifier = Modifier.weight(1f),
@@ -430,6 +451,7 @@ private fun ProcessDetailDialog(
         title = process.name.ifBlank { "(未命名)" },
         summary = "PID ${process.pid} · ${process.status}",
         onDismissRequest = onDismiss,
+        largeScreen = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider()
@@ -468,11 +490,6 @@ private fun ProcessDetailDialog(
                 text = "关闭",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = "“优雅结束”会发送 WM_CLOSE，相当于点击窗口关闭按钮；控制台或服务进程通常只能强制结束。",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
@@ -543,16 +560,6 @@ private fun EmptyProcessState(connected: Boolean, hasSearch: Boolean) {
                     else -> "暂无进程数据"
                 },
                 style = MiuixTheme.textStyles.body1,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = when {
-                    !connected -> "连接成功后会显示进程列表"
-                    hasSearch -> "试试其他关键词或清空搜索"
-                    else -> "下拉即可刷新"
-                },
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }

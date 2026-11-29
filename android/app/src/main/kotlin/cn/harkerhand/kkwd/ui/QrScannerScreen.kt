@@ -557,12 +557,6 @@ private fun ScannerOverlay(scanError: String?) {
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )
-            Text(
-                text = "二维码包含该电脑的全部局域网地址",
-                style = MiuixTheme.textStyles.footnote2,
-                color = Color.White.copy(alpha = 0.72f),
-                textAlign = TextAlign.Center,
-            )
             if (scanError != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -686,12 +680,6 @@ private fun CandidateChooser(
                     Text(
                         text = "发现 ${candidates.size} 个地址",
                         style = MiuixTheme.textStyles.title3,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "正在对每个地址执行加密握手测试。点击“可连接”的地址即可开始使用。",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }

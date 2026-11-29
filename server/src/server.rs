@@ -162,7 +162,30 @@ fn list_processes(snapshot: &Snapshot, query: ProcessQuery) -> ProcessListRespon
         });
     }
 
+    // 收藏按可执行文件名做包含匹配，命中后置顶，再按用户选择的字段排序。
+    let favorite_keywords: Vec<String> = query
+        .favorites
+        .iter()
+        .map(|keyword| keyword.trim().to_lowercase())
+        .filter(|keyword| !keyword.is_empty())
+        .collect();
+    let favorite_pids: HashSet<u32> = if favorite_keywords.is_empty() {
+        HashSet::new()
+    } else {
+        processes
+            .iter()
+            .filter(|process| {
+                let executable = executable_name(process).to_lowercase();
+                favorite_keywords
+                    .iter()
+                    .any(|keyword| executable.contains(keyword))
+            })
+            .map(|process| process.pid)
+            .collect()
+    };
+
     processes.sort_by(|a, b| {
+        let by_favorite = favorite_pids.contains(&b.pid).cmp(&favorite_pids.contains(&a.pid));
         let ordering = match query.sort {
             SortKey::Pid => a.pid.cmp(&b.pid),
             SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
@@ -171,11 +194,12 @@ fn list_processes(snapshot: &Snapshot, query: ProcessQuery) -> ProcessListRespon
             SortKey::StartTime => a.start_time.cmp(&b.start_time),
             SortKey::RunTime => a.run_time.cmp(&b.run_time),
         };
-        if query.order == SortOrder::Desc {
+        let ordering = if query.order == SortOrder::Desc {
             ordering.reverse()
         } else {
             ordering
-        }
+        };
+        by_favorite.then(ordering)
     });
 
     let total = processes.len();
@@ -196,6 +220,16 @@ fn list_processes(snapshot: &Snapshot, query: ProcessQuery) -> ProcessListRespon
         total,
         processes: page,
     }
+}
+
+/// 取进程可执行文件名；没有 exe 路径时退回进程名。
+fn executable_name(process: &ProcessInfo) -> &str {
+    process
+        .exe
+        .as_deref()
+        .and_then(|exe| exe.rsplit(|ch| ch == '\\' || ch == '/').next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&process.name)
 }
 
 fn run_batch(state: &ServerState, request: BatchRequest) -> BatchResponse {
@@ -246,5 +280,83 @@ fn run_action(state: &ServerState, pid: u32, action: KillAction) -> ActionResult
             success: false,
             message,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(pid: u32, name: &str, exe: Option<&str>, cpu_usage: f32) -> ProcessInfo {
+        ProcessInfo {
+            pid,
+            parent_pid: None,
+            name: name.to_owned(),
+            exe: exe.map(str::to_owned),
+            status: "Run".to_owned(),
+            cpu_usage,
+            memory: 0,
+            virtual_memory: 0,
+            start_time: 0,
+            run_time: 0,
+            user: None,
+        }
+    }
+
+    fn snapshot(processes: Vec<ProcessInfo>) -> Snapshot {
+        Snapshot {
+            seq: 1,
+            timestamp_ms: 0,
+            system: Default::default(),
+            processes,
+        }
+    }
+
+    #[test]
+    fn favorites_are_pinned_before_normal_sort() {
+        let snapshot = snapshot(vec![
+            process(10, "game.exe", Some(r"C:\Games\game.exe"), 80.0),
+            process(20, "Chrome.exe", Some(r"C:\Apps\Chrome.exe"), 1.0),
+            process(30, "chrome_helper.exe", Some(r"C:\Apps\chrome_helper.exe"), 5.0),
+            process(40, "notepad.exe", Some(r"C:\Windows\notepad.exe"), 20.0),
+        ]);
+        let response = list_processes(
+            &snapshot,
+            ProcessQuery {
+                q: None,
+                sort: SortKey::Cpu,
+                order: SortOrder::Desc,
+                limit: 0,
+                offset: 0,
+                favorites: vec!["chrome".to_owned()],
+            },
+        );
+
+        let pids: Vec<u32> = response.processes.iter().map(|process| process.pid).collect();
+        assert_eq!(pids, vec![30, 20, 10, 40]);
+        assert_eq!(response.total, 4);
+    }
+
+    #[test]
+    fn favorites_do_not_change_pagination_total() {
+        let snapshot = snapshot(vec![
+            process(10, "game.exe", Some(r"C:\Games\game.exe"), 80.0),
+            process(20, "Chrome.exe", Some(r"C:\Apps\Chrome.exe"), 1.0),
+        ]);
+        let response = list_processes(
+            &snapshot,
+            ProcessQuery {
+                q: None,
+                sort: SortKey::Cpu,
+                order: SortOrder::Desc,
+                limit: 1,
+                offset: 0,
+                favorites: vec!["chrome.exe".to_owned()],
+            },
+        );
+
+        assert_eq!(response.total, 2);
+        assert_eq!(response.processes.len(), 1);
+        assert_eq!(response.processes[0].pid, 20);
     }
 }

@@ -157,6 +157,7 @@ fn encrypted_protocol_and_process_control() {
             order: SortOrder::Desc,
             limit: 5,
             offset: 0,
+            favorites: Vec::new(),
         }))
         .unwrap()
     {

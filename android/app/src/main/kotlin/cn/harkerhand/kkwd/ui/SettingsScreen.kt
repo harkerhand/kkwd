@@ -78,16 +78,13 @@ fun SettingsScreen(
             DeviceCard(state = state, onReconnect = viewModel::reconnect)
         }
 
-        item { SectionHeader("服务器") }
         item {
-            KkwdCard(insideMargin = PaddingValues(0.dp)) {
+            KkwdCard(
+                modifier = Modifier.padding(top = 16.dp),
+                insideMargin = PaddingValues(0.dp),
+            ) {
                 SettingsRow(
                     title = server?.label ?: "未配置服务器",
-                    summary = when (state.connection) {
-                        ConnectionState.Connected -> "当前服务器 · 已连接"
-                        ConnectionState.Connecting -> "当前服务器 · 连接中"
-                        ConnectionState.Disconnected -> "当前服务器 · 未连接"
-                    },
                     startIcon = MiuixIcons.ScreenCapture,
                     onClick = if (state.settings.servers.size > 1) {
                         { showServerDialog = true }
@@ -98,7 +95,6 @@ fun SettingsScreen(
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
                     title = "修改服务器地址",
-                    summary = "当前 ${server?.host}:${server?.port}，不会更换密钥",
                     startIcon = MiuixIcons.Edit,
                     onClick = if (server != null) {
                         { showAddressDialog = true }
@@ -109,7 +105,6 @@ fun SettingsScreen(
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
                     title = "添加服务器",
-                    summary = "扫描另一台电脑的配对二维码",
                     startIcon = MiuixIcons.Add,
                     onClick = viewModel::openScanner,
                 )
@@ -117,7 +112,6 @@ fun SettingsScreen(
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingsRow(
                         title = "移除当前服务器",
-                        summary = "从本机删除地址与令牌",
                         startIcon = MiuixIcons.Delete,
                         onClick = { showRemoveConfirm = true },
                     )
@@ -125,23 +119,19 @@ fun SettingsScreen(
             }
         }
 
-        item { SectionHeader("刷新") }
         item {
-            KkwdCard(insideMargin = PaddingValues(0.dp)) {
+            KkwdCard(
+                modifier = Modifier.padding(top = 16.dp),
+                insideMargin = PaddingValues(0.dp),
+            ) {
                 SwitchRow(
                     title = "自动刷新",
-                    summary = "停留在进程页时按间隔自动刷新",
                     checked = state.settings.autoRefresh,
                     onCheckedChange = viewModel::setAutoRefresh,
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
                     title = "刷新间隔",
-                    summary = if (state.settings.autoRefresh) {
-                        "当前每 ${state.settings.refreshIntervalMs / 1000} 秒刷新一次"
-                    } else {
-                        "自动刷新已关闭，仍可下拉手动刷新"
-                    },
                     trailingText = "${state.settings.refreshIntervalMs / 1000} 秒",
                     startIcon = MiuixIcons.Timer,
                     onClick = { showIntervalDialog = true },
@@ -175,7 +165,6 @@ fun SettingsScreen(
             DialogOption(
                 value = interval,
                 title = "${interval / 1000} 秒",
-                summary = if (interval == 1000L) "更实时，流量也更高" else null,
             )
         },
         selected = state.settings.refreshIntervalMs,
@@ -198,7 +187,7 @@ fun SettingsScreen(
     ConfirmDialog(
         show = showRemoveConfirm && server != null,
         title = "移除服务器",
-        summary = "将从本机删除 ${server?.label.orEmpty()} 的地址与令牌，之后需要重新配对才能连接。",
+        summary = "确定要移除 ${server?.label.orEmpty()} 吗？",
         confirmText = "移除",
         destructive = true,
         onConfirm = { server?.let(viewModel::removeServer) },
@@ -309,8 +298,8 @@ private fun AddressEditDialog(
     OverlayDialog(
         show = show,
         title = "修改服务器地址",
-        summary = "只修改主机和端口，配对密钥保持不变。修改后会自动重新连接。",
         onDismissRequest = onDismiss,
+        largeScreen = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
             TextField(
