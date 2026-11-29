@@ -1,0 +1,145 @@
+# kkwd Android 客户端
+
+Miuix（HyperOS / MIUI 风格）Android 客户端，通过局域网连接 Windows 上的 `kkwd` 服务。
+
+## 功能
+
+- **概览**：设备信息、CPU 总负载与每核柱状图、内存 / 交换区、GPU、开机时长、连接状态
+- **进程**：模糊搜索、按 CPU / 内存 / 名称 / 运行时长 / PID 排序、增量分页、多选、批量优雅结束 / 强制结束
+- **设置**：多服务器切换、添加 / 移除配对、自动刷新开关与间隔、系统 / 浅色 / 深色主题
+- **生命周期**：前台自动轮询，退到后台主动断开，回到前台重连
+- **Material 无关**：界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.4，不引入 Material3
+
+## 架构
+
+```
+android/
+├── rust/                JNI 协议核心（Cargo crate: kkwd-android-core）
+│   ├── src/lib.rs       JNI 入口：connect / request / close
+│   └── src/bin/         interop_server（仅 JVM 测试用）
+├── protocol/            纯 Kotlin/JVM
+│   ├── Postcard.kt      postcard 编解码（请求编码、响应解析）
+│   ├── Pairing.kt       配对令牌编解码
+│   ├── NativeKkwdClient JNI 绑定与 .so 加载
+│   └── KkwdClient       连接包装、请求串行化
+└── app/                 Android + Miuix UI
+    ├── MainViewModel    连接轮询、进程分页、选择与操作状态
+    ├── data/            DataStore 设置
+    └── ui/              概览 / 进程 / 设置 / 配对页
+```
+
+**协议不在 Kotlin 中重写。** `android/rust` 直接依赖仓库根目录的 `shared/`，用 `cargo-ndk` 编译成 `libkkwd_core.so`：
+
+```
+Kotlin UI
+   ↓ StateFlow / ViewModel
+KkwdClient（Kotlin）
+   ↓ postcard 请求字节
+JNI ──> libkkwd_core.so ──> shared::EncryptedConnection
+                               ├─ Noise NKpsk2 握手
+                               ├─ X25519 / ChaCha20-Poly1305 / BLAKE2s
+                               ├─ postcard 序列化
+                               └─ 32 KiB 分块与 4 字节长度帧
+   ↑ postcard 响应字节
+Kotlin postcard 读取器 ──> UI 模型
+```
+
+JNI 只暴露三个函数：
+
+- `nativeConnect(token, timeoutMs) -> handle`：令牌解析、TCP 连接、加密握手
+- `nativeRequest(handle, requestBytes) -> responseBytes`：postcard 请求 / 响应
+- `nativeClose(handle)`：释放连接
+
+连接句柄保存在 Rust 侧的全局表里；同一句柄上的请求由互斥锁串行化。
+
+## 构建
+
+### 环境要求
+
+| 工具 | 版本 |
+|---|---|
+| JDK | 17+ |
+| Gradle | 9.1+（本项目使用系统 Gradle） |
+| Android SDK Platform | 37.2 |
+| Android Build-Tools | 37.0.0 |
+| Android NDK | 28.2.13676358 |
+| Rust | 1.85+（edition 2024） |
+| cargo-ndk | 4.x |
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk --locked
+```
+
+在 `android/local.properties` 中指定 SDK：
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+```
+
+Gradle 会从 `sdk.dir`（或 `ANDROID_HOME`）推出 NDK 路径，并设置给 `cargo-ndk`。
+
+### 常用命令
+
+```bash
+cd android
+
+gradle :protocol:test          # postcard 固定向量 + JNI ↔ Rust 互通测试
+gradle :app:assembleDebug      # Debug APK
+gradle :app:assembleRelease    # R8 + 资源裁剪
+gradle :app:lintDebug          # Android Lint
+```
+
+产物：
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+当前 Release 约 **2.7 MB**（含两个 ABI 的 `libkkwd_core.so`）。Release 默认未签名，发布前请配置签名。
+
+### ABI
+
+只打包 64 位：
+
+- `arm64-v8a`：绝大多数 Android 真机
+- `x86_64`：模拟器 / ChromeOS
+
+原生库由 NDK r28 构建，`LOAD` 段按 **16 KB** 页对齐，满足 Android 15+ 的要求。
+
+## 依赖与构建脚本说明
+
+- 使用 **AGP 9.5.3** 的内置 Kotlin，不再应用 `org.jetbrains.kotlin.android`。
+- 顶层已声明 `org.jetbrains.kotlin.jvm` / `org.jetbrains.kotlin.plugin.compose` 2.4.21，Gradle 会把内置 Kotlin Gradle 插件对齐到 2.4.21。
+- `compileSdk` 使用 AGP 9 的新 DSL：`release(37) { minorApiLevel = 2 }`；依赖（Compose 1.12、AndroidX、Miuix）要求 API 37。
+- `:app:cargoNdkBuild` 任务在 `preBuild` 前执行，把 `.so` 输出到 `app/build/rustJniLibs/`，再作为 `jniLibs` 源目录打包。
+- R8 通过 `proguard-rules.pro` 保留 `NativeKkwdClient` 类名和三个 native 方法名。
+
+## 测试
+
+`:protocol:test` 包含：
+
+1. **Postcard 向量**：Rust 端生成固定字节，Kotlin 编码请求 / 解码响应后逐字段比对；
+2. **配对令牌**：Kotlin 解码与重新编码结果必须与 Rust 完全一致；
+3. **JNI 互通**：启动真实 Rust 测试服务端，走完整 Noise 握手，然后收发：
+   - Ping / ServerInfo / System / Processes
+   - Stop / Kill / Batch（10,000 个 PID，覆盖请求分块）
+   - 超长 CPU 型号字符串（覆盖响应分块与重组）
+
+服务端程序只在 `interop-server` feature 下编译，Android 构建不会包含它。
+
+## 安全
+
+- 配对令牌等同于管理员口令，只保存在应用私有 DataStore 中；界面不展示完整令牌。
+- `allowBackup=false`，并通过 `data_extraction_rules.xml` 排除云备份与设备迁移。
+- 传输层由 Noise `NKpsk2` 加密并认证，客户端每次连接生成临时 X25519 密钥。
+- 令牌以明文存储于应用私有目录，未使用 Android Keystore 二次加密；已 root 设备上不保证安全。
+- 所有客户端共享同一个 PSK，服务端没有按设备区分权限。
+
+## 已知限制
+
+- 仅支持 64 位 ABI 与 Android 8.0+。
+- 当前通过粘贴令牌配对，尚未实现二维码扫描。
+- 进程操作依赖 Windows 服务端实现：`stop` 仅对带顶层窗口的 GUI 进程有效。
+- Miuix 仍处于实验阶段，升级版本时 API 可能变化。

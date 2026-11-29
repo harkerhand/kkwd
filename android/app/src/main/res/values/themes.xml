@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只负责启动窗口背景；界面主题由 MiuixTheme 控制。 -->
+    <style name="Theme.Kkwd" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kkwd_background_light</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

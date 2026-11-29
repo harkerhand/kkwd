@@ -1,6 +1,6 @@
 # kkwd
 
-Windows 局域网进程监控与控制服务。手机端（Android / iOS / Web）不在本仓库内，通过**自定义加密 TCP 协议**连接。
+Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格）Android 客户端**。两端通过**自定义加密 TCP 协议**连接；iOS / Web 客户端不在本仓库内。
 
 ## 特性
 
@@ -12,6 +12,8 @@ Windows 局域网进程监控与控制服务。手机端（Android / iOS / Web�
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
 - 首次运行自动生成密钥，保存在 `~/.kkwd.toml`
+- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，概览 / 进程 / 设置三页，搜索、排序、分页、多选与批量结束
+- **协议代码复用**：Android 端通过 JNI 直接调用 `shared/` 编译出的 64 位 `.so`，不在 Kotlin 里重写加密逻辑
 
 ## 快速开始
 
@@ -47,6 +49,56 @@ kkwd --config D:\kkwd\config.toml start
 # 或
 set KKWD_CONFIG=D:\kkwd\config.toml
 ```
+
+## Android 客户端
+
+`android/` 是 Miuix（HyperOS）风格的 Android 客户端，支持 Android 8.0+，只打包 64 位 ABI（`arm64-v8a`、`x86_64`）。
+
+功能：
+
+- **概览**：设备信息、CPU 总体 / 每核负载、内存 / 交换区、GPU、运行时长与连接状态
+- **进程**：模糊搜索、CPU / 内存 / 名称 / 运行时长 / PID 排序、增量分页、多选与批量优雅结束 / 强制结束
+- **设置**：多服务器切换、添加 / 移除配对、自动刷新与间隔、浅色 / 深色 / 跟随系统主题
+- 前后台生命周期感知：退到后台自动断开，回到前台重新连接并刷新
+
+### 复用 Rust 协议核心
+
+Android 端不在 Kotlin 中重写 Noise 握手，而是：
+
+```
+android/rust  ──依赖──>  shared/（Rust）
+     │
+     └── cargo-ndk ──> libkkwd_core.so（arm64-v8a / x86_64）
+                             │ JNI
+android/protocol ────────────┘  只负责 postcard 编解码与连接包装
+     │
+android/app ────────────────> Miuix UI
+```
+
+这样加密、分块、配对令牌解析与消息类型始终与服务端保持一致。
+
+### 构建
+
+需要：JDK 17+、Gradle 9.1+、Android SDK Platform 37.2、Build-Tools 37.0.0、NDK `28.2.13676358`、Rust Android 目标与 `cargo-ndk`。
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk --locked
+
+cd android
+# local.properties 中写入 sdk.dir=/path/to/Android/Sdk
+gradle :protocol:test          # Kotlin postcard + JNI ↔ Rust 互通测试
+gradle :app:assembleDebug      # 产物：app/build/outputs/apk/debug/app-debug.apk
+gradle :app:assembleRelease    # R8 + 资源裁剪，产物约 2.7 MB（两个 ABI）
+```
+
+Gradle 构建会自动执行 `cargo ndk`，把 `libkkwd_core.so` 放进 APK。详细说明见 [`android/README.md`](android/README.md)。
+
+### 使用
+
+1. 在电脑上运行 `kkwd pair`，复制 `kkwd1_` 开头的令牌；
+2. 打开 Android 客户端，粘贴令牌并点击“连接”；
+3. 连接成功后即可查看指标、搜索进程并结束进程。
 
 ## 配置文件
 
@@ -184,7 +236,7 @@ match conn.request(&Request::Ping)? {
 ## 目录结构
 
 ```
-Cargo.toml        workspace（members: shared、server）
+Cargo.toml        workspace（members: shared、server、android/rust）
 shared/           跨端共享层：消息类型、配对令牌、Noise 加密传输
   src/lib.rs
   src/transport.rs
@@ -197,6 +249,11 @@ server/           Windows 服务端与 CLI
   src/server.rs   TCP 服务端、请求分发、进程操作
   src/win.rs      WM_CLOSE / TerminateProcess
   tests/e2e.rs    启动真实服务进程的端到端测试
+android/
+  rust/           JNI 协议核心（cdylib），直接复用 shared/
+  protocol/       纯 Kotlin：postcard 编解码、JNI 包装、与 Rust 的互通测试
+  app/            Miuix UI、连接轮询、DataStore 设置
+  README.md       Android 客户端构建与架构说明
 ```
 
 ## 测试
@@ -204,6 +261,9 @@ server/           Windows 服务端与 CLI
 ```bash
 cargo test --workspace                 # 共享层加密/分块测试 + 端到端测试
 cargo test --workspace -- --ignored    # 额外验证 GUI 进程的 WM_CLOSE
+
+cd android
+gradle :protocol:test                  # postcard 向量 + JNI ↔ Rust 真实服务端互通
 ```
 
 ## 已知限制
@@ -213,3 +273,5 @@ cargo test --workspace -- --ignored    # 额外验证 GUI 进程的 WM_CLOSE
 - 结束受保护进程需要管理员权限。
 - GPU 数据依赖驱动和 sysinfo 后端，个别字段可能缺失或为 0。
 - 所有手机端共享同一 PSK；协议本身没有设备级权限模型。
+- Android 客户端仅支持 64 位 ABI，不支持 Android 7.x 及更早版本。
+- 配对令牌保存在应用私有 DataStore 中（不加密），且已禁用系统备份；请勿在已 root 或不可信设备上使用。

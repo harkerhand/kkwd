@@ -1,0 +1,186 @@
+// kkwd 协议数据模型，与 shared/src/lib.rs 中的 Rust 类型一一对应。
+// 字段顺序即 postcard 序列化顺序，调整时务必同步修改编解码代码。
+
+package cn.harkerhand.kkwd.protocol
+
+/** 配对信息，对应 Rust 的 `PairingInfo`。 */
+class PairingInfo(
+    val version: Int,
+    val host: String,
+    val port: Int,
+    val serverPublicKey: ByteArray,
+    val psk: ByteArray,
+) {
+    init {
+        require(serverPublicKey.size == 32) { "服务器公钥必须是 32 字节" }
+        require(psk.size == 32) { "PSK 必须是 32 字节" }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is PairingInfo &&
+            version == other.version &&
+            host == other.host &&
+            port == other.port &&
+            serverPublicKey.contentEquals(other.serverPublicKey) &&
+            psk.contentEquals(other.psk)
+
+    override fun hashCode(): Int {
+        var result = version
+        result = 31 * result + host.hashCode()
+        result = 31 * result + port
+        result = 31 * result + serverPublicKey.contentHashCode()
+        result = 31 * result + psk.contentHashCode()
+        return result
+    }
+
+    override fun toString(): String = "PairingInfo(version=$version, host=$host, port=$port)"
+}
+
+/** 服务器静态信息。 */
+data class ServerInfo(
+    val protocolVersion: Int,
+    val hostname: String?,
+    val osName: String?,
+    val osVersion: String?,
+    val kernelVersion: String?,
+    val cpuBrand: String,
+    val physicalCores: Int?,
+    val logicalCores: Int,
+    val intervalMs: Long,
+    val startedAtMs: Long,
+)
+
+/** 单块 GPU 的实时信息。 */
+data class GpuInfo(
+    val vendor: String? = null,
+    val model: String? = null,
+    val usage: Float? = null,
+    val totalMemory: Long? = null,
+    val usedMemory: Long? = null,
+)
+
+/** 整机实时指标。 */
+data class SystemStats(
+    val cpuUsage: Float = 0f,
+    val perCoreUsage: List<Float> = emptyList(),
+    val memoryTotal: Long = 0,
+    val memoryUsed: Long = 0,
+    val swapTotal: Long = 0,
+    val swapUsed: Long = 0,
+    val uptimeSecs: Long = 0,
+    val gpus: List<GpuInfo> = emptyList(),
+)
+
+/** 单个进程的实时信息。 */
+data class ProcessInfo(
+    val pid: Long,
+    val parentPid: Long?,
+    val name: String,
+    val exe: String?,
+    val status: String,
+    val cpuUsage: Float,
+    val memory: Long,
+    val virtualMemory: Long,
+    val startTime: Long,
+    val runTime: Long,
+    val user: String?,
+)
+
+/** 整机指标响应。 */
+data class SystemResponse(
+    val seq: Long,
+    val timestampMs: Long,
+    val system: SystemStats,
+)
+
+/** 进程列表响应（分页前总数 + 当前页）。 */
+data class ProcessListResponse(
+    val seq: Long,
+    val timestampMs: Long,
+    val total: Int,
+    val processes: List<ProcessInfo>,
+)
+
+/** 进程排序字段，顺序必须与 Rust 枚举一致。 */
+enum class SortKey {
+    Pid,
+    Name,
+    Cpu,
+    Memory,
+    StartTime,
+    RunTime,
+}
+
+/** 排序方向。 */
+enum class SortOrder {
+    Asc,
+    Desc,
+}
+
+/** 进程列表查询条件。限制 `limit` 为 0 表示不分页。 */
+data class ProcessQuery(
+    val q: String? = null,
+    val sort: SortKey = SortKey.Pid,
+    val order: SortOrder = SortOrder.Asc,
+    val limit: Int = 0,
+    val offset: Int = 0,
+)
+
+/** 结束方式：优雅结束或强制结束。 */
+enum class KillAction {
+    Stop,
+    Kill,
+}
+
+/** 批量操作请求。 */
+data class BatchRequest(
+    val action: KillAction,
+    val pids: List<Long>,
+)
+
+/** 单个进程操作结果。 */
+data class ActionResult(
+    val pid: Long,
+    val name: String?,
+    val success: Boolean,
+    val message: String,
+)
+
+/** 批量操作结果。 */
+data class BatchResponse(
+    val results: List<ActionResult>,
+)
+
+/** 客户端请求，对应 Rust 的 `Request` 枚举。 */
+sealed interface Request {
+    data object ServerInfo : Request
+
+    data object System : Request
+
+    data class Processes(val query: ProcessQuery) : Request
+
+    data class Stop(val pid: Long) : Request
+
+    data class Kill(val pid: Long) : Request
+
+    data class Batch(val request: BatchRequest) : Request
+
+    data object Ping : Request
+}
+
+/** 服务端响应，对应 Rust 的 `Response` 枚举。 */
+sealed interface Response {
+    data class ServerInfo(val info: cn.harkerhand.kkwd.protocol.ServerInfo) : Response
+
+    data class System(val system: SystemResponse) : Response
+
+    data class Processes(val processes: ProcessListResponse) : Response
+
+    data class Action(val result: ActionResult) : Response
+
+    data class Batch(val response: BatchResponse) : Response
+
+    data object Pong : Response
+
+    data class Error(val message: String) : Response
+}
