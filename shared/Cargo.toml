@@ -1,0 +1,13 @@
+[package]
+name = "kkwd-shared"
+version = "0.1.0"
+edition = "2024"
+description = "kkwd 服务端与客户端共用的协议、加密与传输层"
+
+[dependencies]
+base64 = "0.22"
+postcard = { version = "1", features = ["use-std"] }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+snow = "0.9"
+thiserror = "2"

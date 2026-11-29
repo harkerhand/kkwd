@@ -1,0 +1,25 @@
+[package]
+name = "kkwd"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+kkwd-shared = { path = "../shared" }
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+ctrlc = "3"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+sysinfo = "0.40.4"
+toml = "0.9"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
