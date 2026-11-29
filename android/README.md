@@ -6,7 +6,9 @@ Miuix（HyperOS / MIUI 风格）Android 客户端，通过局域网连接 Window
 
 - **概览**：设备信息、CPU 总负载与每核柱状图、内存 / 交换区、GPU、开机时长、连接状态
 - **进程**：模糊搜索、按 CPU / 内存 / 名称 / 运行时长 / PID 排序、增量分页、多选、批量优雅结束 / 强制结束
-- **设置**：多服务器切换、添加 / 移除配对、自动刷新开关与间隔、系统 / 浅色 / 深色主题
+- **扫码配对**：CameraX + ZXing 扫码；二维码包含电脑全部局域网地址
+- **连接测试**：扫码后逐个执行 Noise 握手 + ServerInfo 请求，展示每个地址的可连接状态，由用户选择
+- **设置**：多服务器切换、添加 / 移除配对、修改服务器地址与端口、自动刷新开关与间隔、系统 / 浅色 / 深色主题
 - **生命周期**：前台自动轮询，退到后台主动断开，回到前台重连
 - **Material 无关**：界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix) 0.9.4，不引入 Material3
 
@@ -52,6 +54,16 @@ JNI 只暴露三个函数：
 
 连接句柄保存在 Rust 侧的全局表里；同一句柄上的请求由互斥锁串行化。
 
+### 扫码配对流程
+
+1. 电脑执行 `kkwd pair`，枚举所有可用局域网地址，打印每个地址的 `kkwd1_` 令牌，并在终端显示内容为 `kkwdb1_` 多地址配对包的二维码。
+2. App 用 CameraX 预览、ZXing 解码（设置 `ALSO_INVERTED`，兼容深色/浅色终端），不依赖 Google Play 服务。
+3. App 解析配对包，为每个地址重新生成标准 `kkwd1_` 令牌。
+4. 对每个地址执行完整的 Noise 握手并请求 `ServerInfo`，展示“可连接 / 无法连接”及服务器名称。
+5. 用户选择地址后保存令牌；之后可在设置中修改主机 / 端口，密钥保持不变，令牌会重新编码。
+
+Android 没有提供能直接返回扫码结果的系统 Intent；Google Code Scanner 依赖 Play 服务。因此这里选择 CameraX + ZXing 的自绘 Miuix 界面。
+
 ## 构建
 
 ### 环境要求
@@ -65,6 +77,7 @@ JNI 只暴露三个函数：
 | Android NDK | 28.2.13676358 |
 | Rust | 1.85+（edition 2024） |
 | cargo-ndk | 4.x |
+| 扫码依赖 | CameraX 1.7.0、ZXing Core 3.5.4 |
 
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android
@@ -97,7 +110,7 @@ app/build/outputs/apk/debug/app-debug.apk
 app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-当前 Release 约 **2.7 MB**（含两个 ABI 的 `libkkwd_core.so`）。Release 默认未签名，发布前请配置签名。
+当前 Release 约 **3.6 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。Release 默认未签名，发布前请配置签名。
 
 ### ABI
 
@@ -115,6 +128,7 @@ app/build/outputs/apk/release/app-release-unsigned.apk
 - `compileSdk` 使用 AGP 9 的新 DSL：`release(37) { minorApiLevel = 2 }`；依赖（Compose 1.12、AndroidX、Miuix）要求 API 37。
 - `:app:cargoNdkBuild` 任务在 `preBuild` 前执行，把 `.so` 输出到 `app/build/rustJniLibs/`，再作为 `jniLibs` 源目录打包。
 - R8 通过 `proguard-rules.pro` 保留 `NativeKkwdClient` 类名和三个 native 方法名。
+- 扫码使用 `androidx.camera` + `com.google.zxing:core`，不引入 GMS / ML Kit；相机权限是可选的，没有相机时仍可手动粘贴令牌。
 
 ## 测试
 
@@ -122,12 +136,15 @@ app/build/outputs/apk/release/app-release-unsigned.apk
 
 1. **Postcard 向量**：Rust 端生成固定字节，Kotlin 编码请求 / 解码响应后逐字段比对；
 2. **配对令牌**：Kotlin 解码与重新编码结果必须与 Rust 完全一致；
-3. **JNI 互通**：启动真实 Rust 测试服务端，走完整 Noise 握手，然后收发：
+3. **多地址二维码**：Rust 生成固定配对包向量，Kotlin 解码并校验为每个地址生成的令牌；
+4. **JNI 互通**：启动真实 Rust 测试服务端，走完整 Noise 握手，然后收发：
    - Ping / ServerInfo / System / Processes
    - Stop / Kill / Batch（10,000 个 PID，覆盖请求分块）
    - 超长 CPU 型号字符串（覆盖响应分块与重组）
 
 服务端程序只在 `interop-server` feature 下编译，Android 构建不会包含它。
+
+服务端另有 `qr::tests::ansi_qr_is_actually_decodable`：把终端 ANSI 半块字符还原成模块矩阵，再用 `rqrr` 解码，验证二维码的黑白极性、静默区和内容都正确。
 
 ## 安全
 
@@ -140,6 +157,6 @@ app/build/outputs/apk/release/app-release-unsigned.apk
 ## 已知限制
 
 - 仅支持 64 位 ABI 与 Android 8.0+。
-- 当前通过粘贴令牌配对，尚未实现二维码扫描。
+- 扫码需要相机权限；没有相机或拒绝权限时仍可手动粘贴令牌。
 - 进程操作依赖 Windows 服务端实现：`stop` 仅对带顶层窗口的 GUI 进程有效。
 - Miuix 仍处于实验阶段，升级版本时 API 可能变化。

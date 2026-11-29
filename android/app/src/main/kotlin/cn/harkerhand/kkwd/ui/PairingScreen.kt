@@ -47,6 +47,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Lock
+import top.yukonga.miuix.kmp.icon.extended.Scan
 import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -148,8 +149,32 @@ fun PairingScreen(
 
             item {
                 KkwdCard {
+                    Button(
+                        onClick = viewModel::openScanner,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Scan,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("扫描电脑上的二维码")
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "配对令牌",
+                        text = "二维码包含电脑的全部局域网地址。扫码后会逐个测试连接，并让你选择可用的一个。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+
+            item {
+                KkwdCard {
+                    Text(
+                        text = "或手动输入令牌",
                         style = MiuixTheme.textStyles.headline1,
                     )
                     Spacer(Modifier.height(12.dp))

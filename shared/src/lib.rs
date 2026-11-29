@@ -24,6 +24,13 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// 配对令牌前缀。
 pub const PAIRING_PREFIX: &str = "kkwd1_";
 
+/// 多地址配对二维码前缀。二维码里放一个紧凑的 [`PairingBundle`]，
+/// App 解码后为每个地址生成独立的 `kkwd1_` 令牌并逐个测试连接。
+pub const PAIRING_BUNDLE_PREFIX: &str = "kkwdb1_";
+
+/// 多地址配对包版本。
+pub const PAIRING_BUNDLE_VERSION: u32 = 1;
+
 /// 配对信息。手机端通过扫描 / 粘贴配对令牌获取。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairingInfo {
@@ -62,6 +69,82 @@ impl PairingInfo {
             ));
         }
         Ok(info)
+    }
+}
+
+/// 一台电脑上的一个可用地址。`name` 是网卡名称，仅用于界面展示。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairingHost {
+    pub name: Option<String>,
+    pub host: String,
+}
+
+/// 二维码中的多地址配对包。
+///
+/// 令牌 / PSK 只保存一份，所有地址共享；App 可以为每个地址重新编码出
+/// 兼容旧格式的 `kkwd1_` 令牌。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairingBundle {
+    pub version: u32,
+    pub port: u16,
+    pub server_public_key: [u8; 32],
+    pub psk: [u8; 32],
+    pub hosts: Vec<PairingHost>,
+}
+
+impl PairingBundle {
+    /// 使用配对信息和地址列表创建配对包。
+    pub fn new(info: &PairingInfo, hosts: Vec<PairingHost>) -> Self {
+        Self {
+            version: PAIRING_BUNDLE_VERSION,
+            port: info.port,
+            server_public_key: info.server_public_key,
+            psk: info.psk,
+            hosts,
+        }
+    }
+
+    /// 编码为 `kkwdb1_<base64url(postcard)>`。
+    pub fn encode(&self) -> Result<String, ProtocolError> {
+        let bytes = postcard::to_allocvec(self)?;
+        Ok(format!("{PAIRING_BUNDLE_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)))
+    }
+
+    /// 解码并校验配对包。
+    pub fn decode(token: &str) -> Result<Self, ProtocolError> {
+        let payload = token
+            .trim()
+            .strip_prefix(PAIRING_BUNDLE_PREFIX)
+            .ok_or(ProtocolError::BadPairingBundle)?;
+        let bytes = URL_SAFE_NO_PAD
+            .decode(payload)
+            .map_err(|_| ProtocolError::BadPairingBundle)?;
+        let bundle: Self =
+            postcard::from_bytes(&bytes).map_err(|_| ProtocolError::BadPairingBundle)?;
+        if bundle.version != PAIRING_BUNDLE_VERSION {
+            return Err(ProtocolError::BundleVersionMismatch(
+                bundle.version,
+                PAIRING_BUNDLE_VERSION,
+            ));
+        }
+        if bundle.port == 0 || bundle.hosts.is_empty() {
+            return Err(ProtocolError::BadPairingBundle);
+        }
+        if bundle.hosts.iter().any(|host| host.host.trim().is_empty()) {
+            return Err(ProtocolError::BadPairingBundle);
+        }
+        Ok(bundle)
+    }
+
+    /// 为指定地址构造标准的单地址配对信息。
+    pub fn pairing_info(&self, host: impl Into<String>) -> PairingInfo {
+        PairingInfo {
+            version: PROTOCOL_VERSION,
+            host: host.into(),
+            port: self.port,
+            server_public_key: self.server_public_key,
+            psk: self.psk,
+        }
     }
 }
 

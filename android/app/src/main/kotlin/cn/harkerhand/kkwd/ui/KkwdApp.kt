@@ -47,6 +47,16 @@ fun KkwdApp(viewModel: MainViewModel) {
                 }
             }
 
+            state.showScanner -> {
+                QrScannerScreen(
+                    onClose = viewModel::closeScanner,
+                    onServerChosen = { candidate ->
+                        viewModel.closeScanner()
+                        viewModel.addServer(candidate.token)
+                    },
+                )
+            }
+
             state.settings.servers.isEmpty() -> {
                 PairingScreen(
                     viewModel = viewModel,

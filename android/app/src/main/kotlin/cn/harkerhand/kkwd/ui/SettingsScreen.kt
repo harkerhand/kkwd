@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
@@ -36,14 +39,17 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.Lock
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
 import top.yukonga.miuix.kmp.icon.extended.Theme
 import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val SuccessColor = Color(0xFF34C759)
@@ -60,6 +66,7 @@ fun SettingsScreen(
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var showIntervalDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showAddressDialog by remember { mutableStateOf(false) }
 
     val server = state.currentServer
 
@@ -86,6 +93,17 @@ fun SettingsScreen(
                     startIcon = MiuixIcons.ScreenCapture,
                     onClick = if (state.settings.servers.size > 1) {
                         { showServerDialog = true }
+                    } else {
+                        null
+                    },
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    title = "修改服务器地址",
+                    summary = "当前 ${server?.host}:${server?.port}，不会更换密钥",
+                    startIcon = MiuixIcons.Edit,
+                    onClick = if (server != null) {
+                        { showAddressDialog = true }
                     } else {
                         null
                     },
@@ -244,7 +262,20 @@ fun SettingsScreen(
         show = showAddDialog,
         onDismiss = { showAddDialog = false },
         onAdd = viewModel::addServer,
+        onScan = viewModel::openScanner,
     )
+
+    if (server != null) {
+        AddressEditDialog(
+            show = showAddressDialog,
+            initialHost = server.host,
+            initialPort = server.port,
+            onDismiss = { showAddressDialog = false },
+            onSave = { host, port ->
+                viewModel.updateServerAddress(server, host, port)
+            },
+        )
+    }
 
     ConfirmDialog(
         show = showRemoveConfirm && server != null,
@@ -305,6 +336,101 @@ private fun ConnectionCard(state: MainUiState, onReconnect: () -> Unit) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("立即重连")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddressEditDialog(
+    show: Boolean,
+    initialHost: String,
+    initialPort: Int,
+    onDismiss: () -> Unit,
+    onSave: (String, Int) -> Unit,
+) {
+    var host by remember { mutableStateOf(initialHost) }
+    var portText by remember { mutableStateOf(initialPort.toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(show) {
+        if (show) {
+            host = initialHost
+            portText = initialPort.toString()
+            error = null
+        }
+    }
+
+    OverlayDialog(
+        show = show,
+        title = "修改服务器地址",
+        summary = "只修改主机和端口，配对密钥保持不变。修改后会自动重新连接。",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            TextField(
+                value = host,
+                onValueChange = {
+                    host = it
+                    error = null
+                },
+                label = "主机名或 IP",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            TextField(
+                value = portText,
+                onValueChange = { value ->
+                    if (value.length <= 5 && value.all(Char::isDigit)) {
+                        portText = value
+                        error = null
+                    }
+                },
+                label = "端口",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (error != null) {
+                Text(
+                    text = error.orEmpty(),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(),
+                ) {
+                    Text("取消")
+                }
+                Button(
+                    onClick = {
+                        val trimmed = host.trim()
+                        val port = portText.toIntOrNull()
+                        when {
+                            trimmed.isBlank() -> error = "服务器地址不能为空"
+                            port == null || port !in 1..65535 -> error = "端口必须在 1–65535 之间"
+                            else -> {
+                                onSave(trimmed, port)
+                                onDismiss()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text("保存")
+                }
             }
         }
     }

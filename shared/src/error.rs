@@ -15,8 +15,14 @@ pub enum ProtocolError {
     #[error("配对令牌无效")]
     BadPairingToken,
 
+    #[error("配对二维码无效")]
+    BadPairingBundle,
+
     #[error("协议版本不匹配：令牌为 v{0}，当前为 v{1}")]
     VersionMismatch(u32, u32),
+
+    #[error("配对二维码版本不匹配：二维码为 v{0}，当前为 v{1}")]
+    BundleVersionMismatch(u32, u32),
 
     #[error("数据帧过大: {0} 字节")]
     FrameTooLarge(usize),

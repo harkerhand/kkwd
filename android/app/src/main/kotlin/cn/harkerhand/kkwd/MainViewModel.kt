@@ -70,6 +70,7 @@ data class MainUiState(
     val selectedPids: Set<Long> = emptySet(),
     val selectionMode: Boolean = false,
     val lastUpdatedMs: Long? = null,
+    val showScanner: Boolean = false,
 ) {
     val currentServer: StoredServer?
         get() = settings.selectedServer ?: settings.servers.firstOrNull()
@@ -415,6 +416,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.update { it.copy(themeMode = mode) }
         }
+    }
+
+    /** 修改已保存服务器的地址，保留原有密钥并重新编码令牌。 */
+    fun updateServerAddress(server: StoredServer, host: String, port: Int) {
+        val normalizedHost = host.trim().let {
+            if (it.startsWith("[") && it.endsWith("]")) it.substring(1, it.length - 1) else it
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val newToken = PairingTokens.rehost(server.token, normalizedHost, port)
+                repository.update { current ->
+                    val wasSelected = current.selectedToken == server.token
+                    val remaining = current.servers.filterNot {
+                        it.token == server.token || it.token == newToken
+                    }
+                    current.copy(
+                        servers = remaining + StoredServer(
+                            token = newToken,
+                            host = normalizedHost,
+                            port = port,
+                            addedAt = server.addedAt,
+                        ),
+                        selectedToken = if (wasSelected) newToken else current.selectedToken,
+                    )
+                }
+                emitMessage("地址已更新，正在重新连接…")
+            } catch (error: Exception) {
+                emitMessage(error.message ?: "无法修改服务器地址")
+            }
+        }
+    }
+
+    fun openScanner() {
+        _uiState.update { it.copy(showScanner = true) }
+    }
+
+    fun closeScanner() {
+        _uiState.update { it.copy(showScanner = false) }
     }
 
     // -----------------------------------------------------------------------

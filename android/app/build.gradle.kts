@@ -154,6 +154,13 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
+    // 扫码配对：CameraX 预览 + ZXing 解码，不依赖 Google Play 服务。
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.zxing.core)
+
     implementation(libs.miuix.ui)
     implementation(libs.miuix.icons)
 }

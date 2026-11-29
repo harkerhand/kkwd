@@ -19,6 +19,31 @@ object PairingTokens {
     }
 
     /**
+     * 修改地址 / 端口并重新编码令牌，保留原有服务器公钥与 PSK。
+     *
+     * @throws PairingTokenException 原令牌无效或新地址 / 端口非法。
+     */
+    fun rehost(token: String, host: String, port: Int): String {
+        val trimmedHost = host.trim()
+        if (trimmedHost.isBlank()) {
+            throw PairingTokenException("服务器地址不能为空")
+        }
+        if (port !in 1..65535) {
+            throw PairingTokenException("端口必须在 1–65535 之间")
+        }
+        val info = decode(token)
+        return encode(
+            PairingInfo(
+                version = info.version,
+                host = trimmedHost,
+                port = port,
+                serverPublicKey = info.serverPublicKey,
+                psk = info.psk,
+            ),
+        )
+    }
+
+    /**
      * 解析配对令牌。
      *
      * @throws PairingTokenException 令牌格式错误、版本不匹配或内容非法。

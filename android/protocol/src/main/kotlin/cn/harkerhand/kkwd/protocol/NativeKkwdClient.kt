@@ -22,9 +22,9 @@ internal class NativeKkwdClient private constructor() {
             loaded = true
         }
 
-        fun connect(token: String, timeoutMs: Int): Long {
+        fun connect(token: String, timeoutMs: Int, readTimeoutMs: Int): Long {
             ensureLoaded()
-            return nativeConnect(token, timeoutMs)
+            return nativeConnect(token, timeoutMs, readTimeoutMs)
         }
 
         fun request(handle: Long, request: ByteArray): ByteArray {
@@ -38,7 +38,7 @@ internal class NativeKkwdClient private constructor() {
         }
 
         @JvmStatic
-        private external fun nativeConnect(token: String, timeoutMs: Int): Long
+        private external fun nativeConnect(token: String, timeoutMs: Int, readTimeoutMs: Int): Long
 
         @JvmStatic
         private external fun nativeRequest(handle: Long, request: ByteArray): ByteArray

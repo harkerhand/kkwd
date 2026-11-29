@@ -70,9 +70,13 @@ class KkwdClient private constructor(initialHandle: Long) : Closeable {
          */
         @JvmStatic
         @JvmOverloads
-        fun connect(token: String, timeoutMs: Int = 5000): KkwdClient {
+        fun connect(
+            token: String,
+            timeoutMs: Int = 5000,
+            readTimeoutMs: Int = 30_000,
+        ): KkwdClient {
             val handle = try {
-                NativeKkwdClient.connect(token, timeoutMs)
+                NativeKkwdClient.connect(token, timeoutMs, readTimeoutMs)
             } catch (error: Throwable) {
                 throw KkwdProtocolException(
                     error.message ?: "无法连接服务器",
@@ -87,7 +91,10 @@ class KkwdClient private constructor(initialHandle: Long) : Closeable {
 
         @JvmStatic
         @JvmOverloads
-        fun connect(pairing: PairingInfo, timeoutMs: Int = 5000): KkwdClient =
-            connect(PairingTokens.encode(pairing), timeoutMs)
+        fun connect(
+            pairing: PairingInfo,
+            timeoutMs: Int = 5000,
+            readTimeoutMs: Int = 30_000,
+        ): KkwdClient = connect(PairingTokens.encode(pairing), timeoutMs, readTimeoutMs)
     }
 }

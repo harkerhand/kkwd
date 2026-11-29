@@ -13,11 +13,14 @@
 mod collector;
 mod config;
 mod daemon;
+mod qr;
 mod server;
 mod win;
 
 use std::{
+    collections::HashSet,
     fs,
+    io::IsTerminal,
     net::{IpAddr, TcpListener},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
@@ -28,8 +31,11 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use collector::Collector;
 use config::Config;
-use kkwd_shared::{PROTOCOL_VERSION, PairingInfo, ServerInfo, Snapshot};
+use kkwd_shared::{
+    PROTOCOL_VERSION, PairingBundle, PairingHost, PairingInfo, ServerInfo, Snapshot,
+};
 use server::ServerState;
+use sysinfo::Networks;
 
 #[derive(Parser, Debug)]
 #[command(name = "kkwd", version, about = "Windows 局域网进程监控与控制服务")]
@@ -176,42 +182,164 @@ fn print_pairing(config_path: &Path) -> Result<()> {
         println!("已生成配置文件: {}", config_path.display());
     }
 
-    let host = pairing_host(&config.server.bind)?;
-    let info = PairingInfo {
+    let bind_ip: IpAddr = config
+        .server
+        .bind
+        .parse()
+        .with_context(|| format!("server.bind 必须是 IP 地址，当前为 {}", config.server.bind))?;
+    let hosts = pairing_hosts(bind_ip, &config.server.bind)?;
+
+    let base_info = PairingInfo {
         version: PROTOCOL_VERSION,
-        host,
+        host: hosts[0].host.clone(),
         port: config.server.port,
         server_public_key: config.public_key()?,
         psk: config.psk()?,
     };
-    let token = info.encode()?;
+    let bundle = PairingBundle::new(&base_info, hosts.clone());
+    let qr_payload = bundle.encode()?;
 
     println!("kkwd 配对信息（令牌包含密钥，请勿泄露）");
-    println!("  地址  : {}:{}", info.host, info.port);
-    println!("  令牌  : {token}");
     println!("  配置  : {}", config_path.display());
-    println!("手机端保存令牌后即可连接；重新生成配置会更换密钥。");
+    println!("  地址  :");
+    for (index, host) in hosts.iter().enumerate() {
+        let info = bundle.pairing_info(host.host.clone());
+        let token = info.encode()?;
+        let name = host.name.as_deref().unwrap_or("本机地址");
+        println!("    [{}] {:<12} {}:{}", index + 1, name, info.host, info.port);
+        println!("        令牌: {token}");
+    }
+
+    // 只有当标准输出是终端时才打印二维码，避免污染管道 / 脚本输出。
+    if std::io::stdout().is_terminal() {
+        win::enable_ansi_console();
+        println!();
+        println!("  扫描下方二维码，App 会逐个测试以上地址并让你选择：");
+        println!();
+        if let Err(error) = qr::print_qr(&qr_payload) {
+            println!("  （二维码生成失败：{error}）");
+        }
+        println!();
+    }
+
+    println!("手机端扫码或复制任一地址的令牌后即可连接；重新生成配置会更换密钥。");
     Ok(())
 }
 
-fn pairing_host(bind: &str) -> Result<String> {
-    let ip: IpAddr = bind
-        .parse()
-        .with_context(|| format!("server.bind 必须是 IP 地址，当前为 {bind}"))?;
-    Ok(if ip.is_unspecified() {
-        lan_ip()
-            .map(|ip| ip.to_string())
-            .unwrap_or_else(|| "<本机IP>".to_owned())
-    } else {
-        ip.to_string()
-    })
+/// 枚举可用于配对的地址。
+///
+/// - `bind` 是具体 IP 时只返回该地址；
+/// - `bind` 是 `0.0.0.0` / `::` 时枚举同族的网卡地址，去掉回环、链路本地和组播；
+/// - IPv4 和私有地址排在前面。
+fn pairing_hosts(bind: IpAddr, bind_text: &str) -> Result<Vec<PairingHost>> {
+    if !bind.is_unspecified() {
+        return Ok(vec![PairingHost {
+            name: None,
+            host: bind.to_string(),
+        }]);
+    }
+
+    let networks = Networks::new_with_refreshed_list().context("无法枚举网卡")?;
+    let mut seen = HashSet::new();
+    let mut all_hosts = Vec::new();
+
+    for (interface, data) in &networks {
+        for network in data.ip_networks() {
+            let address = network.addr;
+            if address.is_loopback()
+                || address.is_unspecified()
+                || address.is_multicast()
+                || is_link_local(address)
+                || address.is_ipv4() != bind.is_ipv4()
+            {
+                continue;
+            }
+            if !seen.insert(address) {
+                continue;
+            }
+            all_hosts.push(PairingHost {
+                name: Some(interface.to_string_lossy().into_owned()),
+                host: address.to_string(),
+            });
+        }
+    }
+
+    if all_hosts.is_empty() {
+        bail!(
+            "未找到可用的局域网地址（server.bind = {bind_text}）。请先连接网络，或把 server.bind 设置为具体 IP"
+        );
+    }
+
+    // 优先过滤 Docker / WSL / 虚拟机等手机通常无法访问的虚拟网卡；
+    // 如果过滤后为空（例如只有虚拟网卡），则退回完整列表。
+    let physical: Vec<PairingHost> = all_hosts
+        .iter()
+        .filter(|host| {
+            host.name
+                .as_deref()
+                .is_none_or(|name| !is_virtual_interface(name))
+        })
+        .cloned()
+        .collect();
+    let mut hosts = if physical.is_empty() { all_hosts } else { physical };
+
+    hosts.sort_by(|left, right| {
+        let left_ip = left.host.parse::<IpAddr>().ok();
+        let right_ip = right.host.parse::<IpAddr>().ok();
+        let left_rank = (
+            u8::from(!matches!(left_ip, Some(IpAddr::V4(_)))),
+            u8::from(!is_private(left_ip)),
+        );
+        let right_rank = (
+            u8::from(!matches!(right_ip, Some(IpAddr::V4(_)))),
+            u8::from(!is_private(right_ip)),
+        );
+        left_rank
+            .cmp(&right_rank)
+            .then_with(|| left.host.cmp(&right.host))
+    });
+
+    Ok(hosts)
 }
 
-/// 探测本机在局域网中的地址（UDP connect 不会真的发包）。
-fn lan_ip() -> Option<IpAddr> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("8.8.8.8:80").ok()?;
-    Some(socket.local_addr().ok()?.ip())
+fn is_virtual_interface(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    [
+        "vethernet",
+        "hyper-v",
+        "wsl",
+        "docker",
+        "veth",
+        "virbr",
+        "vmnet",
+        "vboxnet",
+        "virtualbox",
+        "vmware",
+        "loopback",
+        "bluetooth",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+        || lower.starts_with("br-")
+}
+
+fn is_link_local(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V6(ip) => (ip.segments()[0] & 0xffc0) == 0xfe80,
+    }
+}
+
+fn is_private(address: Option<IpAddr>) -> bool {
+    match address {
+        Some(IpAddr::V4(ip)) => {
+            ip.is_private()
+                || ip.is_loopback()
+                || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 0x40)
+        }
+        Some(IpAddr::V6(ip)) => (ip.segments()[0] & 0xfe00) == 0xfc00,
+        None => false,
+    }
 }
 
 fn print_banner(config: &Config, config_path: &Path, pid_file: &Path, info: &ServerInfo) {

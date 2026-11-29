@@ -29,10 +29,10 @@ use kkwd_shared::{EncryptedConnection, PairingInfo, Request};
 /// 连接句柄表：句柄 → 加密连接。
 type SharedConnection = Arc<Mutex<EncryptedConnection>>;
 
-/// 握手完成后单次请求的读取超时。客户端轮询间隔通常为 1–10 秒。
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// 连接超时上限，避免把界面卡死太久。
 const MAX_CONNECT_TIMEOUT_MS: u64 = 30_000;
+/// 单次请求读取超时上限。
+const MAX_READ_TIMEOUT_MS: u64 = 120_000;
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
@@ -50,10 +50,13 @@ fn throw_io(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/io/IOException", message.as_ref());
 }
 
-fn connect_impl(token: &str, timeout_ms: i32) -> Result<u64, String> {
+fn connect_impl(token: &str, timeout_ms: i32, read_timeout_ms: i32) -> Result<u64, String> {
     let pairing = PairingInfo::decode(token).map_err(|error| format!("配对令牌无效: {error}"))?;
     let timeout = Duration::from_millis(
         (timeout_ms.max(1_000) as u64).min(MAX_CONNECT_TIMEOUT_MS),
+    );
+    let read_timeout = Duration::from_millis(
+        (read_timeout_ms.max(1_000) as u64).min(MAX_READ_TIMEOUT_MS),
     );
 
     let addresses = (pairing.host.as_str(), pairing.port)
@@ -88,7 +91,7 @@ fn connect_impl(token: &str, timeout_ms: i32) -> Result<u64, String> {
 
     // shared 默认给长连接 300 秒读取超时；手机端请求需要更快失败。
     connection
-        .set_read_timeout(Some(READ_TIMEOUT))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|error| format!("设置读取超时失败: {error}"))?;
 
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
@@ -136,6 +139,7 @@ pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeC
     _class: JClass<'_>,
     token: JString<'_>,
     timeout_ms: jint,
+    read_timeout_ms: jint,
 ) -> jlong {
     let token: String = match env.get_string(&token) {
         Ok(value) => value.into(),
@@ -145,7 +149,9 @@ pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeC
         }
     };
 
-    match catch_unwind(AssertUnwindSafe(|| connect_impl(&token, timeout_ms))) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        connect_impl(&token, timeout_ms, read_timeout_ms)
+    })) {
         Ok(Ok(handle)) => handle as jlong,
         Ok(Err(message)) => {
             throw_io(&mut env, message);

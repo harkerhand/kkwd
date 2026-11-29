@@ -7,6 +7,10 @@
 #[cfg(windows)]
 mod imp {
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+    use windows::Win32::System::Console::{
+        CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
+        SetConsoleMode, SetConsoleOutputCP, STD_OUTPUT_HANDLE,
+    };
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
@@ -38,6 +42,20 @@ mod imp {
 
         // 继续枚举。
         BOOL::from(true)
+    }
+
+    /// 让传统 Windows 控制台支持 ANSI 转义序列与 UTF-8 输出。
+    pub fn enable_ansi_console() {
+        unsafe {
+            if let Ok(handle) = GetStdHandle(STD_OUTPUT_HANDLE) {
+                let mut mode = CONSOLE_MODE(0);
+                if GetConsoleMode(handle, &mut mode).is_ok() {
+                    let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+                }
+            }
+            // 二维码使用半块字符 `▀`，需要 UTF-8 代码页。
+            let _ = SetConsoleOutputCP(65001);
+        }
     }
 
     /// 向进程的所有顶层窗口发送 `WM_CLOSE`，返回发送成功的窗口数。
@@ -77,6 +95,9 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    /// 非 Windows 终端默认支持 ANSI，无需处理。
+    pub fn enable_ansi_console() {}
+
     pub fn request_close(_pid: u32) -> Result<usize, String> {
         Err("优雅结束目前仅支持 Windows".to_owned())
     }
@@ -86,4 +107,4 @@ mod imp {
     }
 }
 
-pub use imp::{force_kill, request_close};
+pub use imp::{enable_ansi_console, force_kill, request_close};

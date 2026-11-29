@@ -289,6 +289,7 @@ fun AddServerDialog(
     show: Boolean,
     onDismiss: () -> Unit,
     onAdd: (String) -> Unit,
+    onScan: (() -> Unit)? = null,
 ) {
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -322,23 +323,35 @@ fun AddServerDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            TextButton(
-                text = "从剪贴板粘贴",
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val pasted = clipboard.primaryClip
-                        ?.takeIf { it.itemCount > 0 }
-                        ?.getItemAt(0)
-                        ?.coerceToText(context)
-                        ?.toString()
-                        .orEmpty()
-                    if (pasted.isNotBlank()) {
-                        token = pasted.trim()
-                        error = null
-                    }
-                },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    text = "从剪贴板粘贴",
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val pasted = clipboard.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            .orEmpty()
+                        if (pasted.isNotBlank()) {
+                            token = pasted.trim()
+                            error = null
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                if (onScan != null) {
+                    TextButton(
+                        text = "扫码添加",
+                        onClick = {
+                            onDismiss()
+                            onScan()
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
 
             if (error != null) {
                 Text(
