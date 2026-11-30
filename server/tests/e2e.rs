@@ -56,7 +56,6 @@ impl TestServer {
             toml::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
         config["server"]["bind"] = toml::Value::String("127.0.0.1".to_owned());
         config["server"]["port"] = toml::Value::Integer(port as i64);
-        config["server"]["interval_ms"] = toml::Value::Integer(300);
         fs::write(&config_path, toml::to_string(&config).unwrap()).unwrap();
 
         let child = Command::new(kkwd_bin())

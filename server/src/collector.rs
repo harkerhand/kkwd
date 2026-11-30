@@ -1,12 +1,27 @@
-//! 用 sysinfo 周期性采集整机与进程信息。
+//! 用 sysinfo 按需采集整机与进程信息。
+//!
+//! 服务端没有独立的采样定时器：只有客户端请求快照时才刷新 sysinfo。
+//! 这样手机退到后台或没有客户端时，服务端不会持续唤醒 CPU。
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::{Arc, mpsc},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
+use anyhow::{Context, Result};
 use kkwd_shared::{GpuInfo, PROTOCOL_VERSION, ProcessInfo, ServerInfo, Snapshot, SystemStats};
 use sysinfo::{
     CpuRefreshKind, Gpus, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System,
     UpdateKind, Users,
 };
+
+/// 两次采样之间的最小间隔。sysinfo 需要约 200ms 才能算出有意义的 CPU 使用率。
+pub const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
+
+/// 空闲超过这个时间后，先做一次预热再采样，避免返回跨越大段空闲时间的平均 CPU 值。
+const STALE_AFTER: Duration = Duration::from_secs(2);
+
+const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(MIN_SAMPLE_INTERVAL_MS);
 
 pub struct Collector {
     sys: System,
@@ -52,7 +67,12 @@ impl Collector {
         }
     }
 
-    /// 采一次样。两次 `tick` 之间至少间隔 `MINIMUM_CPU_UPDATE_INTERVAL`。
+    /// 预热一次 CPU 采样，不生成快照。用于长时间空闲后的第一次请求。
+    pub(crate) fn prime(&mut self) {
+        self.refresh();
+    }
+
+    /// 采一次样。两次 `tick` 之间至少间隔 `MIN_SAMPLE_INTERVAL`。
     pub fn tick(&mut self) -> Snapshot {
         self.refresh();
         self.seq += 1;
@@ -66,7 +86,7 @@ impl Collector {
     }
 
     /// 采集静态信息（CPU 型号、核心数、操作系统等）。
-    pub fn server_info(&self, interval_ms: u64, started_at_ms: u64) -> ServerInfo {
+    pub fn server_info(&self, started_at_ms: u64) -> ServerInfo {
         ServerInfo {
             protocol_version: PROTOCOL_VERSION,
             hostname: System::host_name().ok(),
@@ -81,7 +101,7 @@ impl Collector {
                 .unwrap_or_default(),
             physical_cores: System::physical_core_count().ok(),
             logical_cores: self.sys.cpus().len(),
-            interval_ms,
+            interval_ms: MIN_SAMPLE_INTERVAL_MS,
             started_at_ms,
         }
     }
@@ -142,6 +162,90 @@ impl Collector {
 
         processes.sort_by_key(|process| process.pid);
         processes
+    }
+}
+
+/// 服务端向采样线程发送的请求。
+pub enum SampleCommand {
+    Snapshot(mpsc::SyncSender<Arc<Snapshot>>),
+}
+
+/// 启动按需采样线程。
+///
+/// 线程在没有请求时阻塞在 `recv()` 上，不设定时器；手机请求一次才采样一次。
+/// `Collector` 中的 GPU/性能计数器句柄不是 `Send`，所以必须由线程自己创建和持有。
+pub fn spawn_sampler(started_at_ms: u64) -> Result<(mpsc::Sender<SampleCommand>, ServerInfo)> {
+    let (command_tx, command_rx) = mpsc::channel();
+    let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+
+    std::thread::Builder::new()
+        .name("kkwd-sampler".to_owned())
+        .spawn(move || {
+            let collector = match Collector::new() {
+                Ok(collector) => collector,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(format!("采集初始化失败: {error}")));
+                    return;
+                }
+            };
+            let info = collector.server_info(started_at_ms);
+            let mut sampler = DemandSampler::new(collector);
+            if ready_tx.send(Ok(info)).is_err() {
+                return;
+            }
+
+            while let Ok(SampleCommand::Snapshot(reply)) = command_rx.recv() {
+                let _ = reply.send(sampler.snapshot());
+            }
+        })
+        .context("无法启动采样线程")?;
+
+    let info = ready_rx
+        .recv()
+        .context("采样线程未返回初始化结果")?
+        .map_err(|message| anyhow::anyhow!(message))?;
+    Ok((command_tx, info))
+}
+
+/// 按需采样器：每个客户端请求最多生成一份快照，短时间内重复请求复用缓存。
+struct DemandSampler {
+    collector: Collector,
+    cached: Option<Arc<Snapshot>>,
+    last_sample: Option<Instant>,
+}
+
+impl DemandSampler {
+    fn new(collector: Collector) -> Self {
+        Self {
+            collector,
+            cached: None,
+            // Collector::new 已经预热过一次，作为第一个 CPU 采样基线。
+            last_sample: Some(Instant::now()),
+        }
+    }
+
+    /// 返回当前快照。超过最小间隔才真正采样；长时间空闲后先预热再采样。
+    fn snapshot(&mut self) -> Arc<Snapshot> {
+        let now = Instant::now();
+
+        if let (Some(cached), Some(last)) = (&self.cached, self.last_sample)
+            && now.saturating_duration_since(last) < MIN_SAMPLE_INTERVAL
+        {
+            return cached.clone();
+        }
+
+        let stale = self
+            .last_sample
+            .is_none_or(|last| now.saturating_duration_since(last) > STALE_AFTER);
+        if stale {
+            self.collector.prime();
+            std::thread::sleep(MIN_SAMPLE_INTERVAL);
+        }
+
+        let snapshot = Arc::new(self.collector.tick());
+        self.cached = Some(snapshot.clone());
+        self.last_sample = Some(Instant::now());
+        snapshot
     }
 }
 

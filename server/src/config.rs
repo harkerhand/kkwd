@@ -27,8 +27,6 @@ pub struct ServerConfig {
     pub bind: String,
     #[serde(default = "default_port")]
     pub port: u16,
-    #[serde(default = "default_interval_ms")]
-    pub interval_ms: u64,
 }
 
 impl Default for ServerConfig {
@@ -36,7 +34,6 @@ impl Default for ServerConfig {
         Self {
             bind: default_bind(),
             port: default_port(),
-            interval_ms: default_interval_ms(),
         }
     }
 }
@@ -57,10 +54,6 @@ fn default_bind() -> String {
 
 fn default_port() -> u16 {
     9876
-}
-
-fn default_interval_ms() -> u64 {
-    1000
 }
 
 /// 默认配置文件路径：`~/.kkwd.toml`。

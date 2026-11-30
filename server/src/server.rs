@@ -5,7 +5,7 @@ use std::{
     io::ErrorKind,
     net::{TcpListener, TcpStream},
     sync::{
-        Arc, RwLock,
+        Arc, mpsc,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
@@ -19,13 +19,27 @@ use kkwd_shared::{
     SortKey, SortOrder, SystemResponse,
 };
 
-use crate::win;
+use crate::{collector::SampleCommand, win};
 
 const MAX_CONNECTIONS: usize = 64;
 
 pub struct ServerState {
-    pub latest: Arc<RwLock<Arc<Snapshot>>>,
+    /// 采样线程的请求通道；只有需要进程快照的请求才会发送命令。
+    sample_tx: mpsc::Sender<SampleCommand>,
     pub info: ServerInfo,
+}
+
+impl ServerState {
+    pub fn new(sample_tx: mpsc::Sender<SampleCommand>, info: ServerInfo) -> Self {
+        Self { sample_tx, info }
+    }
+
+    /// 请求采样线程生成快照。线程已退出时返回 None。
+    fn snapshot(&self) -> Option<Arc<Snapshot>> {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        self.sample_tx.send(SampleCommand::Snapshot(reply_tx)).ok()?;
+        reply_rx.recv().ok()
+    }
 }
 
 /// 阻塞式接受连接，直到进程退出。
@@ -109,30 +123,39 @@ fn is_disconnect(error: &std::io::Error) -> bool {
 fn handle_request(state: &ServerState, request: Request) -> Response {
     match request {
         Request::ServerInfo => Response::ServerInfo(state.info.clone()),
-        Request::System => {
-            let snapshot = latest_snapshot(state);
+        Request::System => with_snapshot(state, |snapshot| {
             Response::System(SystemResponse {
                 seq: snapshot.seq,
                 timestamp_ms: snapshot.timestamp_ms,
                 system: snapshot.system.clone(),
             })
-        }
-        Request::Processes(query) => {
-            Response::Processes(list_processes(&latest_snapshot(state), query))
-        }
-        Request::Stop { pid } => Response::Action(run_action(state, pid, KillAction::Stop)),
-        Request::Kill { pid } => Response::Action(run_action(state, pid, KillAction::Kill)),
-        Request::Batch(request) => Response::Batch(run_batch(state, request)),
+        }),
+        Request::Processes(query) => with_snapshot(state, |snapshot| {
+            Response::Processes(list_processes(snapshot, query))
+        }),
+        Request::Stop { pid } => with_snapshot(state, |snapshot| {
+            Response::Action(run_action(snapshot, pid, KillAction::Stop))
+        }),
+        Request::Kill { pid } => with_snapshot(state, |snapshot| {
+            Response::Action(run_action(snapshot, pid, KillAction::Kill))
+        }),
+        Request::Batch(request) => with_snapshot(state, |snapshot| {
+            Response::Batch(run_batch(snapshot, request))
+        }),
         Request::Ping => Response::Pong,
     }
 }
 
-fn latest_snapshot(state: &ServerState) -> Arc<Snapshot> {
-    state.latest.read().unwrap().clone()
+/// 只有需要进程数据的请求才触发采样；采样线程负责合并短时间内的重复请求。
+fn with_snapshot(state: &ServerState, build: impl FnOnce(&Snapshot) -> Response) -> Response {
+    match state.snapshot() {
+        Some(snapshot) => build(&snapshot),
+        None => Response::Error("采样线程已停止".to_owned()),
+    }
 }
 
-fn process_name(state: &ServerState, pid: u32) -> Option<String> {
-    latest_snapshot(state)
+fn process_name(snapshot: &Snapshot, pid: u32) -> Option<String> {
+    snapshot
         .processes
         .iter()
         .find(|process| process.pid == pid)
@@ -232,19 +255,19 @@ fn executable_name(process: &ProcessInfo) -> &str {
         .unwrap_or(&process.name)
 }
 
-fn run_batch(state: &ServerState, request: BatchRequest) -> BatchResponse {
+fn run_batch(snapshot: &Snapshot, request: BatchRequest) -> BatchResponse {
     let mut seen = HashSet::new();
     let results = request
         .pids
         .iter()
         .filter(|pid| seen.insert(**pid))
-        .map(|pid| run_action(state, *pid, request.action))
+        .map(|pid| run_action(snapshot, *pid, request.action))
         .collect();
     BatchResponse { results }
 }
 
-fn run_action(state: &ServerState, pid: u32, action: KillAction) -> ActionResult {
-    let name = process_name(state, pid);
+fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult {
+    let name = process_name(snapshot, pid);
 
     if pid == std::process::id() {
         return ActionResult {

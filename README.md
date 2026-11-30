@@ -8,6 +8,7 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 - **二进制协议**：所有消息用 postcard 序列化，4 字节长度前缀，无 JSON / HTTP
 - 进程列表：PID、父进程、名称、exe、状态、CPU、内存、虚拟内存、启动时间、运行时长、用户
 - 整机指标：CPU 总/每核、内存、交换区、开机时长、GPU 使用率 / 显存
+- **按需采样**：只有手机请求数据时才刷新系统指标；没有客户端时服务端不后台轮询、不持续唤醒 CPU
 - 搜索、排序、分页
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
@@ -118,7 +119,6 @@ Gradle 构建会自动执行 `cargo ndk`，把 `libkkwd_core.so` 放进 APK。�
 [server]
 bind = "0.0.0.0"
 port = 9876
-interval_ms = 1000
 
 [crypto]
 private_key = "2BUZTRSMQwl7SOdcWIk9TNqgh8ughhYnZLhgJ2Gy9Ao="
@@ -129,6 +129,7 @@ pairing_psk = "YOwGhgPaG2hjvJF18ywBZpz7F9sLF7LSq0cVxP2gsSo="
 - `private_key` / `public_key`：服务器 Noise 静态密钥（X25519）
 - `pairing_psk`：配对预共享密钥
 - `bind` 必须是 IP 地址，`0.0.0.0` 表示监听所有网卡
+- 服务端按需采样：只有手机请求系统 / 进程数据时才刷新 sysinfo；没有客户端时不会后台轮询
 - PID 文件与日志文件与配置文件同目录：`~/.kkwd.pid`、`~/.kkwd.log`
 - 删除配置文件会重新生成密钥，所有手机端需要重新配对
 

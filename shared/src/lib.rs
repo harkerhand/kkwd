@@ -163,7 +163,7 @@ pub struct ServerInfo {
     pub cpu_brand: String,
     pub physical_cores: Option<usize>,
     pub logical_cores: usize,
-    /// 服务端采集间隔（毫秒）。
+    /// 服务端最小采样间隔（毫秒）；实际采样由客户端请求触发。
     pub interval_ms: u64,
     /// 服务启动时间（Unix 毫秒）。
     pub started_at_ms: u64,

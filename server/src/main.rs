@@ -23,17 +23,14 @@ use std::{
     io::IsTerminal,
     net::{IpAddr, TcpListener},
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
-    time::Duration,
+    sync::Arc,
 };
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use collector::Collector;
+use collector::spawn_sampler;
 use config::Config;
-use kkwd_shared::{
-    PROTOCOL_VERSION, PairingBundle, PairingHost, PairingInfo, ServerInfo, Snapshot,
-};
+use kkwd_shared::{PROTOCOL_VERSION, PairingBundle, PairingHost, PairingInfo, ServerInfo};
 use server::ServerState;
 use sysinfo::Networks;
 
@@ -106,46 +103,10 @@ fn run_foreground(config_path: &Path) -> Result<()> {
         std::process::exit(0);
     });
 
-    let interval_ms = config.server.interval_ms.max(250);
-    let interval = Duration::from_millis(interval_ms);
+    // 不做后台定时采样：采样线程只在收到手机的快照请求时才刷新 sysinfo。
     let started_at_ms = collector::now_ms();
-    let placeholder = Snapshot {
-        seq: 0,
-        timestamp_ms: started_at_ms,
-        system: Default::default(),
-        processes: Vec::new(),
-    };
-    let latest = Arc::new(RwLock::new(Arc::new(placeholder)));
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-
-    {
-        let latest = latest.clone();
-        std::thread::Builder::new()
-            .name("kkwd-collector".to_owned())
-            .spawn(move || {
-                let mut collector = match Collector::new() {
-                    Ok(collector) => collector,
-                    Err(error) => {
-                        eprintln!("采集初始化失败: {error}");
-                        return;
-                    }
-                };
-                let info = collector.server_info(interval_ms, started_at_ms);
-                std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
-                *latest.write().unwrap() = Arc::new(collector.tick());
-                if ready_tx.send(info).is_err() {
-                    return;
-                }
-                loop {
-                    std::thread::sleep(interval);
-                    *latest.write().unwrap() = Arc::new(collector.tick());
-                }
-            })
-            .context("无法启动采集线程")?;
-    }
-
-    let info = ready_rx.recv().context("采集初始化失败")?;
-    let state = Arc::new(ServerState { latest, info });
+    let (sample_tx, info) = spawn_sampler(started_at_ms)?;
+    let state = Arc::new(ServerState::new(sample_tx, info));
 
     print_banner(&config, config_path, &pid_file, &state.info);
 
@@ -346,7 +307,7 @@ fn print_banner(config: &Config, config_path: &Path, pid_file: &Path, info: &Ser
     println!();
     println!("kkwd 已启动");
     println!("  监听: {}:{}", config.server.bind, config.server.port);
-    println!("  采集: {} ms", info.interval_ms);
+    println!("  采样: 按请求触发（最小 {} ms）", info.interval_ms);
     println!("  配置: {}", config_path.display());
     println!("  PID : {}（{}）", std::process::id(), pid_file.display());
     println!("  配对: kkwd --config {} pair", config_path.display());
