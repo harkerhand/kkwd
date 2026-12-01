@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 kkwd-shared = { path = "../shared" }
 anyhow = "1"
+log = { version = "0.4", features = ["std"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 ctrlc = "3"

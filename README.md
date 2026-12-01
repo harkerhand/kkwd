@@ -12,7 +12,7 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 - 搜索、排序、分页
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
-- 首次运行自动生成密钥，保存在 `~/.kkwd.toml`
+- 首次运行自动生成密钥，保存在用户目录的 `kkwd/config.toml`
 - **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 设置两页，搜索、排序、分页与单个进程结束
 - **扫码配对**：电脑终端打印二维码，二维码包含全部局域网地址；App 自动测试每个地址并让用户选择
 - **协议代码复用**：Android 端通过 JNI 直接调用 `shared/` 编译出的 64 位 `.so`，不在 Kotlin 里重写加密逻辑
@@ -22,7 +22,7 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 ```bash
 cargo build --release -p kkwd
 
-# 1. 查看配对信息（首次运行会生成 ~/.kkwd.toml 和密钥）
+# 1. 查看配对信息（首次运行会生成 ~/kkwd/config.toml 和密钥）
 ./target/release/kkwd.exe pair
 
 # 2. 后台启动
@@ -40,7 +40,7 @@ cargo build --release -p kkwd
 
 ```
 kkwd 配对信息（令牌包含密钥，请勿泄露）
-  配置  : C:\Users\me\.kkwd.toml
+  配置  : C:\Users\me\kkwd\config.toml
   地址  :
     [1] 以太网       192.168.1.5:9876
         令牌: kkwd1_AQkxMC40Mi4w...
@@ -113,7 +113,7 @@ Gradle 构建会自动执行 `cargo ndk`，把 `libkkwd_core.so` 放进 APK。�
 
 ## 配置文件
 
-默认 `~/.kkwd.toml`，首次运行自动生成：
+默认 `~/kkwd/config.toml`（Windows 为 `%USERPROFILE%\kkwd\config.toml`），首次运行自动生成：
 
 ```toml
 [server]
@@ -130,7 +130,9 @@ pairing_psk = "YOwGhgPaG2hjvJF18ywBZpz7F9sLF7LSq0cVxP2gsSo="
 - `pairing_psk`：配对预共享密钥
 - `bind` 必须是 IP 地址，`0.0.0.0` 表示监听所有网卡
 - 服务端按需采样：只有手机请求系统 / 进程数据时才刷新 sysinfo；没有客户端时不会后台轮询
-- PID 文件与日志文件与配置文件同目录：`~/.kkwd.pid`、`~/.kkwd.log`
+- PID 文件与日志文件与配置文件同目录：`~/kkwd/kkwd.pid`、`~/kkwd/kkwd.log`
+- `run` 和 `start` 都会追加运行日志，记录启动、握手、连接异常及进程操作结果；日志时间戳为 Unix 毫秒
+- 不读取旧路径 `~/.kkwd.toml`；使用新配置后需重新配对手机
 - 删除配置文件会重新生成密钥，所有手机端需要重新配对
 
 也可以手动替换密钥：用任意 32 字节随机数的 base64 填充三个字段（公钥必须对应私钥）。
@@ -157,7 +159,7 @@ status   查看运行状态
 pair     显示手机端配对信息
 ```
 
-`start` 会以脱离控制台的后台进程启动 `run`，输出重定向到 `~/.kkwd.log`。`stop` 只会结束可执行文件名与当前 kkwd 一致的进程，避免 PID 复用误杀。
+`start` 会以脱离控制台的后台进程启动 `run`，日志写入 `~/kkwd/kkwd.log`。`stop` 只会结束可执行文件名与当前 kkwd 一致的进程，避免 PID 复用误杀。
 
 ## 协议
 
@@ -257,7 +259,7 @@ shared/           跨端共享层：消息类型、配对令牌、Noise 加密�
   src/error.rs
 server/           Windows 服务端与 CLI
   src/main.rs     CLI 入口、启动流程
-  src/config.rs   ~/.kkwd.toml 读写与密钥生成
+  src/config.rs   ~/kkwd/config.toml 读写与密钥生成
   src/daemon.rs   后台启动、PID 文件、stop/status
   src/collector.rs sysinfo 采集
   src/server.rs   TCP 服务端、请求分发、进程操作

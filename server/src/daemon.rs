@@ -3,9 +3,14 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
+};
+
+#[cfg(windows)]
+use std::{
+    process::{Command, Stdio},
+    time::Instant,
 };
 
 use anyhow::{Context, Result, bail};
@@ -80,6 +85,7 @@ fn same_exe(a: &Path, b: &Path) -> bool {
 pub fn status(config_path: &Path) {
     let pid_file = config::pid_path(config_path);
     println!("配置文件: {}", config_path.display());
+    println!("日志文件: {}", config::log_path(config_path).display());
     println!("PID 文件: {}", pid_file.display());
 
     match read_pid(&pid_file) {
@@ -157,7 +163,7 @@ pub fn spawn_background(config_path: &Path) -> Result<u32> {
         .arg(&config_path)
         .arg("run")
         .stdin(Stdio::null())
-        .stdout(Stdio::from(log_file.try_clone()?))
+        .stdout(Stdio::null())
         .stderr(Stdio::from(log_file));
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
 

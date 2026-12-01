@@ -13,6 +13,7 @@
 mod collector;
 mod config;
 mod daemon;
+mod logging;
 mod qr;
 mod server;
 mod win;
@@ -37,7 +38,7 @@ use sysinfo::Networks;
 #[derive(Parser, Debug)]
 #[command(name = "kkwd", version, about = "Windows 局域网进程监控与控制服务")]
 struct Cli {
-    /// 配置文件路径（默认 ~/.kkwd.toml）
+    /// 配置文件路径（默认 ~/kkwd/config.toml）
     #[arg(long, global = true, env = "KKWD_CONFIG", value_name = "PATH")]
     config: Option<PathBuf>,
 
@@ -66,7 +67,7 @@ fn main() -> Result<()> {
         None => config::default_config_path()?,
     };
 
-    match cli.command {
+    let result = match cli.command {
         Commands::Run => run_foreground(&config_path),
         Commands::Start => start_background(&config_path),
         Commands::Stop => daemon::stop(&config_path),
@@ -75,10 +76,15 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Pair => print_pairing(&config_path),
+    };
+    if let Err(error) = &result {
+        log::error!("命令执行失败: {error:#}");
     }
+    result
 }
 
 fn run_foreground(config_path: &Path) -> Result<()> {
+    logging::init(&config::log_path(config_path))?;
     let (config, created) = Config::load_or_create(config_path)?;
     if created {
         println!("已生成配置文件: {}", config_path.display());
@@ -96,9 +102,15 @@ fn run_foreground(config_path: &Path) -> Result<()> {
     let listener =
         TcpListener::bind(addr).with_context(|| format!("无法监听 {addr}（端口是否被占用？）"))?;
     daemon::write_pid(&pid_file)?;
+    log::info!(
+        "服务启动: PID={}, 监听={addr}, 配置={}",
+        std::process::id(),
+        config_path.display()
+    );
 
     let pid_for_handler = pid_file.clone();
     let _ = ctrlc::set_handler(move || {
+        log::info!("服务收到停止信号");
         let _ = fs::remove_file(&pid_for_handler);
         std::process::exit(0);
     });
@@ -309,6 +321,7 @@ fn print_banner(config: &Config, config_path: &Path, pid_file: &Path, info: &Ser
     println!("  监听: {}:{}", config.server.bind, config.server.port);
     println!("  采样: 按请求触发（最小 {} ms）", info.interval_ms);
     println!("  配置: {}", config_path.display());
+    println!("  日志: {}", config::log_path(config_path).display());
     println!("  PID : {}（{}）", std::process::id(), pid_file.display());
     println!("  配对: kkwd --config {} pair", config_path.display());
     println!("  提示: 首次运行请在 Windows 防火墙允许“专用网络”；结束管理员/系统进程需管理员权限");

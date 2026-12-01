@@ -1,4 +1,4 @@
-//! 用户配置：默认位于 `~/.kkwd.toml`，首次使用时自动生成密钥。
+//! 用户配置：默认位于 `~/kkwd/config.toml`，首次使用时自动生成密钥。
 
 use std::{
     fs,
@@ -11,7 +11,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use kkwd_shared::transport::{generate_keypair, random_psk};
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_CONFIG_NAME: &str = ".kkwd.toml";
+pub const DEFAULT_CONFIG_NAME: &str = "config.toml";
 pub const KEY_LEN: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,20 +56,20 @@ fn default_port() -> u16 {
     9876
 }
 
-/// 默认配置文件路径：`~/.kkwd.toml`。
+/// 默认配置文件路径：`~/kkwd/config.toml`。
 pub fn default_config_path() -> Result<PathBuf> {
     let home = dirs::home_dir().context("无法定位用户目录")?;
-    Ok(home.join(DEFAULT_CONFIG_NAME))
+    Ok(home.join("kkwd").join(DEFAULT_CONFIG_NAME))
 }
 
-/// 与配置文件同目录的 PID 文件，例如 `~/.kkwd.pid`。
+/// 与配置文件同目录的 PID 文件，例如 `~/kkwd/kkwd.pid`。
 pub fn pid_path(config_path: &Path) -> PathBuf {
-    config_path.with_extension("pid")
+    config_path.with_file_name("kkwd.pid")
 }
 
-/// 与配置文件同目录的日志文件，例如 `~/.kkwd.log`。
+/// 与配置文件同目录的日志文件，例如 `~/kkwd/kkwd.log`。
 pub fn log_path(config_path: &Path) -> PathBuf {
-    config_path.with_extension("log")
+    config_path.with_file_name("kkwd.log")
 }
 
 impl Config {
@@ -92,7 +92,7 @@ impl Config {
                     pairing_psk: STANDARD.encode(random_psk()),
                 },
             };
-            if let Some(parent) = path.parent() {
+            if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("无法创建目录 {}", parent.display()))?;
             }

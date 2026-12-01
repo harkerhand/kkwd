@@ -55,15 +55,16 @@ pub fn serve(
         let stream = match incoming {
             Ok(stream) => stream,
             Err(error) => {
-                eprintln!("accept 失败: {error}");
+                log::error!("接收连接失败: {error}");
                 thread::sleep(Duration::from_millis(200));
                 continue;
             }
         };
 
+        let peer = stream.peer_addr().ok();
         if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
             active.fetch_sub(1, Ordering::SeqCst);
-            eprintln!("连接数已达上限（{MAX_CONNECTIONS}），拒绝新连接");
+            log::warn!("连接数已达上限（{MAX_CONNECTIONS}），拒绝 {peer:?}");
             continue;
         }
 
@@ -71,8 +72,9 @@ pub fn serve(
         let private_key = private_key.clone();
         let active = active.clone();
         thread::spawn(move || {
-            if let Err(error) = handle_client(stream, &state, &private_key, &psk) {
-                eprintln!("连接结束: {error}");
+            match handle_client(stream, &state, &private_key, &psk) {
+                Ok(()) => log::info!("连接关闭: {peer:?}"),
+                Err(error) => log::warn!("连接异常: {peer:?}: {error:#}"),
             }
             active.fetch_sub(1, Ordering::SeqCst);
         });
@@ -86,7 +88,9 @@ fn handle_client(
     private_key: &[u8],
     psk: &[u8],
 ) -> Result<()> {
+    let peer = stream.peer_addr().ok();
     let mut connection = EncryptedConnection::accept(stream, private_key, psk)?;
+    log::info!("Noise 握手完成: {peer:?}，等待首个加密请求");
     // 握手完成但尚未证明持有 PSK 的连接，只给 10 秒发送首个请求，
     // 避免未认证连接长期占用连接槽；首个请求通过后再放宽为长连接。
     connection.set_read_timeout(Some(Duration::from_secs(10)))?;
@@ -101,6 +105,7 @@ fn handle_client(
         if first_request {
             first_request = false;
             connection.set_read_timeout(Some(Duration::from_secs(300)))?;
+            log::info!("首个加密请求验证成功: {peer:?}");
         }
         let response = handle_request(state, request);
         connection.send(&response)?;
@@ -150,7 +155,10 @@ fn handle_request(state: &ServerState, request: Request) -> Response {
 fn with_snapshot(state: &ServerState, build: impl FnOnce(&Snapshot) -> Response) -> Response {
     match state.snapshot() {
         Some(snapshot) => build(&snapshot),
-        None => Response::Error("采样线程已停止".to_owned()),
+        None => {
+            log::error!("采样线程已停止，无法处理请求");
+            Response::Error("采样线程已停止".to_owned())
+        }
     }
 }
 
@@ -270,6 +278,7 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
     let name = process_name(snapshot, pid);
 
     if pid == std::process::id() {
+        log::warn!("拒绝结束服务自身: PID={pid}");
         return ActionResult {
             pid,
             name,
@@ -290,7 +299,7 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
         KillAction::Kill => win::force_kill(pid).map(|_| "已发送强制结束请求".to_owned()),
     };
 
-    match outcome {
+    let result = match outcome {
         Ok(message) => ActionResult {
             pid,
             name,
@@ -303,7 +312,15 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
             success: false,
             message,
         },
-    }
+    };
+    log::info!(
+        "进程操作: {:?} PID={} 成功={} 结果={}",
+        action,
+        pid,
+        result.success,
+        result.message
+    );
+    result
 }
 
 #[cfg(test)]
