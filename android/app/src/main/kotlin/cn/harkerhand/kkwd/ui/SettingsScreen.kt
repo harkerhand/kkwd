@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -28,8 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
@@ -39,7 +38,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -59,7 +57,6 @@ private val WarningColor = Color(0xFFFF9F0A)
 fun SettingsScreen(
     state: MainUiState,
     viewModel: MainViewModel,
-    scrollBehavior: ScrollBehavior,
 ) {
     var showServerDialog by remember { mutableStateOf(false) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -68,77 +65,70 @@ fun SettingsScreen(
 
     val server = state.currentServer
 
-    LazyColumn(
+    // 条目不多，固定布局，不提供滚动。
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        contentPadding = PaddingValues(bottom = 120.dp),
+            .padding(bottom = 120.dp),
     ) {
-        item {
-            DeviceCard(state = state, onReconnect = viewModel::reconnect)
-        }
+        DeviceCard(state = state, onReconnect = viewModel::reconnect)
 
-        item {
-            KkwdCard(
-                modifier = Modifier.padding(top = 16.dp),
-                insideMargin = PaddingValues(0.dp),
-            ) {
-                SettingsRow(
-                    title = server?.label ?: "未配置服务器",
-                    startIcon = MiuixIcons.ScreenCapture,
-                    onClick = if (state.settings.servers.size > 1) {
-                        { showServerDialog = true }
-                    } else {
-                        null
-                    },
-                )
+        KkwdCard(
+            modifier = Modifier.padding(top = 16.dp),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            SettingsRow(
+                title = server?.label ?: "未配置服务器",
+                startIcon = MiuixIcons.ScreenCapture,
+                onClick = if (state.settings.servers.size > 1) {
+                    { showServerDialog = true }
+                } else {
+                    null
+                },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            SettingsRow(
+                title = "修改服务器地址",
+                startIcon = MiuixIcons.Edit,
+                onClick = if (server != null) {
+                    { showAddressDialog = true }
+                } else {
+                    null
+                },
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            SettingsRow(
+                title = "添加服务器",
+                startIcon = MiuixIcons.Add,
+                onClick = { viewModel.openScanner(returnToSettings = true) },
+            )
+            if (server != null) {
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 SettingsRow(
-                    title = "修改服务器地址",
-                    startIcon = MiuixIcons.Edit,
-                    onClick = if (server != null) {
-                        { showAddressDialog = true }
-                    } else {
-                        null
-                    },
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
-                    title = "添加服务器",
-                    startIcon = MiuixIcons.Add,
-                    onClick = viewModel::openScanner,
-                )
-                if (server != null) {
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingsRow(
-                        title = "移除当前服务器",
-                        startIcon = MiuixIcons.Delete,
-                        onClick = { showRemoveConfirm = true },
-                    )
-                }
-            }
-        }
-
-        item {
-            KkwdCard(
-                modifier = Modifier.padding(top = 16.dp),
-                insideMargin = PaddingValues(0.dp),
-            ) {
-                SwitchRow(
-                    title = "自动刷新",
-                    checked = state.settings.autoRefresh,
-                    onCheckedChange = viewModel::setAutoRefresh,
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
-                    title = "刷新间隔",
-                    trailingText = "${state.settings.refreshIntervalMs / 1000} 秒",
-                    startIcon = MiuixIcons.Timer,
-                    onClick = { showIntervalDialog = true },
+                    title = "移除当前服务器",
+                    startIcon = MiuixIcons.Delete,
+                    onClick = { showRemoveConfirm = true },
                 )
             }
         }
 
+        KkwdCard(
+            modifier = Modifier.padding(top = 16.dp),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            SwitchRow(
+                title = "自动刷新",
+                checked = state.settings.autoRefresh,
+                onCheckedChange = viewModel::setAutoRefresh,
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            SettingsRow(
+                title = "刷新间隔",
+                trailingText = "${state.settings.refreshIntervalMs / 1000} 秒",
+                startIcon = MiuixIcons.Timer,
+                onClick = { showIntervalDialog = true },
+            )
+        }
     }
 
     if (state.settings.servers.size > 1) {
@@ -197,79 +187,102 @@ fun SettingsScreen(
 
 @Composable
 private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit) {
-    val info = state.serverInfo
-    val (title, color) = when (state.connection) {
-        ConnectionState.Connected -> "已连接" to SuccessColor
-        ConnectionState.Connecting -> "正在连接" to WarningColor
-        ConnectionState.Disconnected -> "未连接" to MiuixTheme.colorScheme.error
-    }
-
-    KkwdCard(modifier = Modifier.padding(top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.ScreenCapture,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                    tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = info?.hostname?.takeIf { it.isNotBlank() } ?: "Windows 电脑",
-                    style = MiuixTheme.textStyles.title3,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOfNotNull(info?.osName, info?.osVersion)
-                        .joinToString(" ")
-                        .ifBlank { state.currentServer?.label ?: "等待连接" },
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (state.connectionError != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = state.connectionError,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.error,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+    // 卡片总高度固定；正常状态紧凑显示设备信息，异常状态占满同一区域显示刷新操作。
+    KkwdCard(
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .height(112.dp),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(88.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (state.connection == ConnectionState.Connected) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.ScreenCapture,
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp),
+                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = state.serverInfo?.hostname
+                                ?.takeIf { it.isNotBlank() }
+                                ?: "Windows 电脑",
+                            style = MiuixTheme.textStyles.title3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(
+                                state.serverInfo?.osName,
+                                state.serverInfo?.osVersion,
+                            ).joinToString(" ")
+                                .ifBlank { state.currentServer?.label ?: "等待连接" },
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        text = "已连接",
+                        contentColor = SuccessColor,
+                        containerColor = SuccessColor.copy(alpha = 0.12f),
                     )
                 }
-            }
-            Spacer(Modifier.width(8.dp))
-            StatusPill(
-                text = title,
-                contentColor = color,
-                containerColor = color.copy(alpha = 0.12f),
-            )
-        }
-
-        if (state.connection != ConnectionState.Connected) {
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onReconnect,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(),
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("立即重连")
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = when (state.connection) {
+                            ConnectionState.Connecting -> "正在连接…"
+                            ConnectionState.Disconnected ->
+                                state.connectionError ?: "无法连接服务器"
+                            ConnectionState.Connected -> ""
+                        },
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = if (state.connection == ConnectionState.Connecting) {
+                            WarningColor
+                        } else {
+                            MiuixTheme.colorScheme.error
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onReconnect,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("刷新")
+                    }
+                }
             }
         }
     }

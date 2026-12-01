@@ -4,6 +4,7 @@ package cn.harkerhand.kkwd.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,18 +114,20 @@ fun InfoRow(
     ) {
         Text(
             text = label,
+            modifier = Modifier.width(88.dp),
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
             style = MiuixTheme.textStyles.body2,
             color = valueColor,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

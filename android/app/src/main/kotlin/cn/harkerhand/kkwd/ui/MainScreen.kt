@@ -4,16 +4,24 @@
 
 package cn.harkerhand.kkwd.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,13 +35,11 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -46,24 +52,23 @@ fun MainScreen(
     snackbarHostState: SnackbarHostState,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showFavoritesDialog by remember { mutableStateOf(false) }
     val processScroll = MiuixScrollBehavior(rememberTopAppBarState())
-    val settingsScroll = MiuixScrollBehavior(rememberTopAppBarState())
+
+    LaunchedEffect(state.settingsNavigationRequest) {
+        if (state.settingsNavigationRequest > 0) selectedTab = 1
+    }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
+            // Miuix Scaffold 默认把底部 systemBars 也传给内容，
+            // 会让页面停在小白条上方。底部由各页面自己的内容间距负责。
+            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top),
             topBar = {
                 when (selectedTab) {
-                    0 -> SmallTopAppBar(
-                        title = "进程",
-                        subtitle = "共 ${state.processTotal} 个",
+                    0 -> TopAppBar(
+                        title = "kkwd",
+                        largeTitle = "进程",
                         actions = {
-                            IconButton(onClick = { showFavoritesDialog = true }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Favorites,
-                                    contentDescription = "进程收藏",
-                                )
-                            }
                             IconButton(onClick = viewModel::refreshNow) {
                                 Icon(
                                     imageVector = MiuixIcons.Refresh,
@@ -77,7 +82,6 @@ fun MainScreen(
                     else -> TopAppBar(
                         title = "kkwd",
                         largeTitle = "设置",
-                        scrollBehavior = settingsScroll,
                     )
                 }
             },
@@ -97,18 +101,33 @@ fun MainScreen(
                     )
                     .imePadding(),
             ) {
-                when (selectedTab) {
-                    0 -> ProcessScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        scrollBehavior = processScroll,
-                    )
+                AnimatedContent(
+                    targetState = selectedTab,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        slideInHorizontally(
+                            animationSpec = tween(durationMillis = 280),
+                        ) { width -> direction * width }.togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 280),
+                            ) { width -> -direction * width },
+                        )
+                    },
+                    label = "mainTabTransition",
+                ) { tab ->
+                    when (tab) {
+                        0 -> ProcessScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            scrollBehavior = processScroll,
+                        )
 
-                    else -> SettingsScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        scrollBehavior = settingsScroll,
-                    )
+                        else -> SettingsScreen(
+                            state = state,
+                            viewModel = viewModel,
+                        )
+                    }
                 }
             }
         }
@@ -138,12 +157,5 @@ fun MainScreen(
             }
         }
 
-        FavoritesDialog(
-            show = showFavoritesDialog,
-            favorites = state.settings.favorites,
-            onAdd = viewModel::addFavorite,
-            onRemove = viewModel::removeFavorite,
-            onDismiss = { showFavoritesDialog = false },
-        )
     }
 }

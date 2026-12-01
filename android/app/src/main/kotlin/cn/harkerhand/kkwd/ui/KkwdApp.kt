@@ -47,29 +47,33 @@ fun KkwdApp(viewModel: MainViewModel) {
                 }
             }
 
-            state.showScanner -> {
-                QrScannerScreen(
-                    onClose = viewModel::closeScanner,
-                    onServerChosen = { candidate ->
-                        viewModel.closeScanner()
-                        viewModel.addServer(candidate.token)
-                    },
-                )
-            }
-
-            state.settings.servers.isEmpty() -> {
-                PairingScreen(
-                    viewModel = viewModel,
-                    snackbarHostState = snackbarHostState,
-                )
-            }
-
             else -> {
-                MainScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    snackbarHostState = snackbarHostState,
-                )
+                // 扫码页覆盖在当前页面上，而不是替换当前页面。
+                // 这样从设置进入扫码后，关闭时会直接露出原来的设置页。
+                Box(Modifier.fillMaxSize()) {
+                    if (state.settings.servers.isEmpty()) {
+                        PairingScreen(
+                            viewModel = viewModel,
+                            snackbarHostState = snackbarHostState,
+                        )
+                    } else {
+                        MainScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            snackbarHostState = snackbarHostState,
+                        )
+                    }
+
+                    if (state.showScanner) {
+                        QrScannerScreen(
+                            onClose = viewModel::closeScanner,
+                            onServerChosen = { candidate ->
+                                viewModel.closeScanner()
+                                viewModel.addServer(candidate.token)
+                            },
+                        )
+                    }
+                }
             }
         }
     }

@@ -65,6 +65,10 @@ data class MainUiState(
     /** 全量重置列表时递增，界面据此回到顶部。 */
     val processListResetToken: Long = 0,
     val showScanner: Boolean = false,
+    /** 扫码页关闭后是否回到设置页。 */
+    val scannerReturnToSettings: Boolean = false,
+    /** 一次性的设置页导航请求。 */
+    val settingsNavigationRequest: Long = 0,
 ) {
     val currentServer: StoredServer?
         get() = settings.selectedServer ?: settings.servers.firstOrNull()
@@ -143,10 +147,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reconnect() {
         val server = settings.selectedServer ?: settings.servers.firstOrNull() ?: return
-        restartPolling(server)
+        restartPolling(server, preserveData = true)
     }
 
-    private fun restartPolling(server: StoredServer) {
+    private fun restartPolling(server: StoredServer, preserveData: Boolean = false) {
         if (!appActive) return
         activeServerToken = server.token
         pollJob?.cancel()
@@ -161,12 +165,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 connection = ConnectionState.Connecting,
-                connectionError = null,
-                serverInfo = null,
-                processes = emptyList(),
-                processTotal = 0,
-                processLoading = false,
-                loadingMore = false,
+                connectionError = if (preserveData) it.connectionError else null,
+                serverInfo = if (preserveData) it.serverInfo else null,
+                processes = if (preserveData) it.processes else emptyList(),
+                processTotal = if (preserveData) it.processTotal else 0,
+                processLoading = if (preserveData) it.processLoading else false,
+                loadingMore = if (preserveData) it.loadingMore else false,
             )
         }
 
@@ -205,7 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             var local: KkwdClient? = null
             try {
                 _uiState.update {
-                    it.copy(connection = ConnectionState.Connecting, connectionError = null)
+                    it.copy(connection = ConnectionState.Connecting)
                 }
 
                 local = KkwdClient.connect(server.token, timeoutMs = 6_000)
@@ -419,12 +423,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openScanner() {
-        _uiState.update { it.copy(showScanner = true) }
+    fun openScanner(returnToSettings: Boolean = false) {
+        _uiState.update {
+            it.copy(showScanner = true, scannerReturnToSettings = returnToSettings)
+        }
     }
 
     fun closeScanner() {
-        _uiState.update { it.copy(showScanner = false) }
+        _uiState.update { state ->
+            state.copy(
+                showScanner = false,
+                scannerReturnToSettings = false,
+                settingsNavigationRequest = if (state.scannerReturnToSettings) {
+                    state.settingsNavigationRequest + 1
+                } else {
+                    state.settingsNavigationRequest
+                },
+            )
+        }
     }
 
     // -----------------------------------------------------------------------
