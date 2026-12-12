@@ -1,4 +1,4 @@
-// 配对令牌编解码：`kkwd1_<base64url(postcard(PairingInfo))>`。
+// 配对令牌编解码：`kkwd_<base64url(postcard(PairingInfo))>`。
 // 令牌包含服务器地址、静态公钥和 PSK，等同于管理员口令，界面层不要打印完整内容。
 
 package cn.harkerhand.kkwd.protocol
@@ -6,8 +6,7 @@ package cn.harkerhand.kkwd.protocol
 import java.util.Base64
 
 object PairingTokens {
-    const val PREFIX: String = "kkwd1_"
-    const val VERSION: Int = 1
+    const val PREFIX: String = "kkwd_"
 
     private val encoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
     private val decoder: Base64.Decoder = Base64.getUrlDecoder()
@@ -34,7 +33,6 @@ object PairingTokens {
         val info = decode(token)
         return encode(
             PairingInfo(
-                version = info.version,
                 host = trimmedHost,
                 port = port,
                 serverPublicKey = info.serverPublicKey,
@@ -46,7 +44,7 @@ object PairingTokens {
     /**
      * 解析配对令牌。
      *
-     * @throws PairingTokenException 令牌格式错误、版本不匹配或内容非法。
+     * @throws PairingTokenException 令牌格式错误或内容非法。
      */
     fun decode(token: String): PairingInfo {
         val trimmed = token.trim()
@@ -63,11 +61,6 @@ object PairingTokens {
             decodePairingPayload(payload)
         } catch (error: KkwdProtocolException) {
             throw PairingTokenException("令牌内容无法解析：${error.message}")
-        }
-        if (info.version != VERSION) {
-            throw PairingTokenException(
-                "协议版本不匹配：令牌为 v${info.version}，客户端支持 v$VERSION",
-            )
         }
         return info
     }

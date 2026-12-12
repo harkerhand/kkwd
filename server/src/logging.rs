@@ -3,7 +3,7 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -11,7 +11,19 @@ use std::{
 use anyhow::{Context, Result};
 use log::{LevelFilter, Log, Metadata, Record};
 
+const LOG_LIMIT: u64 = 5 * 1024 * 1024;
+
+// 保持当前文件句柄有效，后台进程的 stderr 也指向它。
+fn rotate(path: &Path, file: &File) -> std::io::Result<()> {
+    if file.metadata()?.len() >= LOG_LIMIT {
+        fs::copy(path, path.with_extension("log.1"))?;
+        OpenOptions::new().write(true).open(path)?.set_len(0)?;
+    }
+    Ok(())
+}
+
 struct FileLogger {
+    path: PathBuf,
     file: Mutex<File>,
 }
 
@@ -29,6 +41,7 @@ impl Log for FileLogger {
             .unwrap_or_default()
             .as_millis();
         if let Ok(mut file) = self.file.lock() {
+            let _ = rotate(&self.path, &file);
             let _ = writeln!(
                 file,
                 "{timestamp_ms} [{}] {}",
@@ -46,7 +59,10 @@ impl Log for FileLogger {
 }
 
 pub fn init(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         fs::create_dir_all(parent)
             .with_context(|| format!("无法创建日志目录 {}", parent.display()))?;
     }
@@ -56,9 +72,25 @@ pub fn init(path: &Path) -> Result<()> {
         .open(path)
         .with_context(|| format!("无法打开日志文件 {}", path.display()))?;
     log::set_boxed_logger(Box::new(FileLogger {
+        path: path.to_owned(),
         file: Mutex::new(file),
     }))
     .map_err(|_| anyhow::anyhow!("无法初始化日志记录器"))?;
     log::set_max_level(LevelFilter::Info);
     Ok(())
+}
+
+#[test]
+fn rotation_keeps_one_backup() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("kkwd.log");
+    let mut file = File::create(&path).unwrap();
+    file.set_len(LOG_LIMIT).unwrap();
+    rotate(&path, &file).unwrap();
+    file.write_all(b"new").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(
+        fs::metadata(temp.path().join("kkwd.log.1")).unwrap().len(),
+        LOG_LIMIT
+    );
 }

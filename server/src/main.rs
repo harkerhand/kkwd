@@ -31,7 +31,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use collector::spawn_sampler;
 use config::Config;
-use kkwd_shared::{PROTOCOL_VERSION, PairingBundle, PairingHost, PairingInfo, ServerInfo};
+use kkwd_shared::{PairingBundle, PairingHost, PairingInfo, ServerInfo};
 use server::ServerState;
 use sysinfo::Networks;
 
@@ -155,15 +155,13 @@ fn print_pairing(config_path: &Path) -> Result<()> {
         println!("已生成配置文件: {}", config_path.display());
     }
 
-    let bind_ip: IpAddr = config
-        .server
-        .bind
-        .parse()
-        .with_context(|| format!("server.bind 必须是 IP 地址，当前为 {}", config.server.bind))?;
+    let bind_ip: IpAddr =
+        config.server.bind.parse().with_context(|| {
+            format!("server.bind 必须是 IP 地址，当前为 {}", config.server.bind)
+        })?;
     let hosts = pairing_hosts(bind_ip, &config.server.bind)?;
 
     let base_info = PairingInfo {
-        version: PROTOCOL_VERSION,
         host: hosts[0].host.clone(),
         port: config.server.port,
         server_public_key: config.public_key()?,
@@ -179,7 +177,13 @@ fn print_pairing(config_path: &Path) -> Result<()> {
         let info = bundle.pairing_info(host.host.clone());
         let token = info.encode()?;
         let name = host.name.as_deref().unwrap_or("本机地址");
-        println!("    [{}] {:<12} {}:{}", index + 1, name, info.host, info.port);
+        println!(
+            "    [{}] {:<12} {}:{}",
+            index + 1,
+            name,
+            info.host,
+            info.port
+        );
         println!("        令牌: {token}");
     }
 
@@ -254,7 +258,11 @@ fn pairing_hosts(bind: IpAddr, bind_text: &str) -> Result<Vec<PairingHost>> {
         })
         .cloned()
         .collect();
-    let mut hosts = if physical.is_empty() { all_hosts } else { physical };
+    let mut hosts = if physical.is_empty() {
+        all_hosts
+    } else {
+        physical
+    };
 
     hosts.sort_by(|left, right| {
         let left_ip = left.host.parse::<IpAddr>().ok();

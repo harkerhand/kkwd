@@ -49,7 +49,6 @@ class NativeInteropTest {
 
                 // 超过 32 KiB 的字段用于验证分块重组。
                 val info = (client.request(Request.ServerInfo) as Response.ServerInfo).info
-                assertEquals(1, info.protocolVersion)
                 assertEquals("KKWD-测试主机", info.hostname)
                 assertEquals(16, info.logicalCores)
                 assertTrue(info.cpuBrand.length > 100_000)
@@ -62,33 +61,23 @@ class NativeInteropTest {
                 assertEquals(37.25f, system.system.gpus.single().usage)
                 assertEquals("测试显卡厂商", system.system.gpus.single().vendor)
 
-                val query = ProcessQuery(
-                    q = "测试",
-                    sort = SortKey.Memory,
-                    order = SortOrder.Desc,
-                    limit = 7,
-                    offset = 3,
-                )
-                val page = (client.request(Request.Processes(query)) as Response.Processes).processes
-                assertEquals(7004, page.total)
+                val page = (client.request(Request.Processes) as Response.Processes).processes
                 val processInfo = page.processes.single()
                 assertEquals(4242L, processInfo.pid)
-                assertTrue(processInfo.name.startsWith("q=Some(\"测试\")"))
-                assertTrue(processInfo.name.contains("sort=Memory"))
-                assertTrue(processInfo.name.contains("order=Desc"))
+                assertEquals(133000000000000001L, processInfo.creationTime)
                 assertEquals("C:\\测试 目录\\进程.exe", processInfo.exe)
                 assertEquals("测试用户", processInfo.user)
 
-                val stopped = (client.request(Request.Stop(1234)) as Response.Action).result
+                val stopped = (client.request(Request.Stop(ProcessId(1234, 300))) as Response.Action).result
                 assertTrue(stopped.success)
                 assertEquals(1234L, stopped.pid)
                 assertTrue(stopped.message.contains("WM_CLOSE"))
 
-                val kill = (client.request(Request.Kill(999)) as Response.Action).result
+                val kill = (client.request(Request.Kill(ProcessId(999, 123))) as Response.Action).result
                 assertFalse(kill.success)
 
                 // 一万个 PID 的请求会跨越多个 32 KiB 分块；响应同样包含大量结果。
-                val pids = (0 until 10_000).map { it.toLong() }
+                val pids = (0 until 10_000).map { ProcessId(it.toLong(), 300) }
                 val batch = (client.request(
                     Request.Batch(BatchRequest(KillAction.Kill, pids)),
                 ) as Response.Batch).response

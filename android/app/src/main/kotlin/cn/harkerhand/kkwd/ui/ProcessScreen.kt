@@ -1,4 +1,4 @@
-// 进程页：搜索、排序、分页与结束单个进程。
+// 进程页：本地搜索、排序与结束单个进程。
 
 package cn.harkerhand.kkwd.ui
 
@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +74,8 @@ private val sortLabels: List<Pair<SortKey, String>> = listOf(
     SortKey.Cpu to "CPU",
     SortKey.Memory to "内存",
     SortKey.Name to "名称",
+    SortKey.Pid to "PID",
+    SortKey.RunTime to "运行时长",
 )
 
 @Composable
@@ -83,8 +84,12 @@ fun ProcessScreen(
     viewModel: MainViewModel,
     scrollBehavior: ScrollBehavior,
 ) {
-    var detailProcess by remember { mutableStateOf<ProcessInfo?>(null) }
-    var pendingSingle by remember { mutableStateOf<Pair<ProcessInfo, KillAction>?>(null) }
+    var detailProcess by remember(state.currentServer?.token, state.connection) {
+        mutableStateOf<ProcessInfo?>(null)
+    }
+    var pendingSingle by remember(state.currentServer?.token, state.connection) {
+        mutableStateOf<Pair<ProcessInfo, KillAction>?>(null)
+    }
 
     LaunchedEffect(Unit) {
         viewModel.onProcessScreenVisible(true)
@@ -101,6 +106,14 @@ fun ProcessScreen(
             onToggleOrder = viewModel::toggleOrder,
         )
 
+        if (state.connection != ConnectionState.Connected && state.snapshot.isNotEmpty()) {
+            Text(
+                text = "正在重连 · 显示上次刷新结果",
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                style = MiuixTheme.textStyles.footnote2,
+                color = WarningColor,
+            )
+        }
         ProcessList(
             state = state,
             viewModel = viewModel,
@@ -137,8 +150,8 @@ fun ProcessScreen(
         onConfirm = {
             single?.let { (process, action) ->
                 when (action) {
-                    KillAction.Stop -> viewModel.stopProcess(process.pid)
-                    KillAction.Kill -> viewModel.killProcess(process.pid)
+                    KillAction.Stop -> viewModel.stopProcess(process)
+                    KillAction.Kill -> viewModel.killProcess(process)
                 }
             }
         },
@@ -162,7 +175,7 @@ private fun ProcessToolbar(
         TextField(
             value = state.processFilter.search,
             onValueChange = onSearchChange,
-            label = "搜索进程、路径或用户",
+            label = "搜索进程、路径或用户 · 共 ${state.snapshot.size} 个",
             useLabelAsPlaceholder = true,
             singleLine = true,
             leadingIcon = {
@@ -267,24 +280,10 @@ private fun ProcessList(
     val listState = rememberLazyListState()
     val pullState = rememberPullToRefreshState()
 
-    // 下拉刷新、搜索、排序都会触发全量重置；数据回来后直接回到顶部。
+    // 只在筛选条件变化时回到顶部。
     LaunchedEffect(state.processListResetToken) {
         if (state.processListResetToken > 0 && state.processes.isNotEmpty()) {
             listState.scrollToItem(0)
-        }
-    }
-
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 5
-        }
-    }
-
-    LaunchedEffect(shouldLoadMore, state.hasMore, state.loadingMore, state.processes.size) {
-        if (shouldLoadMore && state.hasMore && !state.loadingMore && state.processes.isNotEmpty()) {
-            viewModel.loadMore()
         }
     }
 
@@ -319,16 +318,13 @@ private fun ProcessList(
                 }
 
                 else -> {
-                    items(state.processes, key = { it.pid }) { process ->
+                    items(state.processes, key = { "${it.pid}-${it.creationTime}" }) { process ->
                         ProcessCard(
                             process = process,
                             favorite = process.matchesFavorite(state.settings.favorites),
-                            onClick = { onOpen(process) },
+                            onClick = { if (state.connection == ConnectionState.Connected) onOpen(process) },
                             onLongPress = { onToggleFavorite(process) },
                         )
-                    }
-                    if (state.loadingMore) {
-                        item { LoadingMoreRow() }
                     }
                 }
             }
@@ -354,7 +350,7 @@ private fun ProcessCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
         onClick = onClick,
@@ -388,22 +384,11 @@ private fun ProcessCard(
                     )
                 }
 
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = buildString {
-                        append("PID ${process.pid}")
-                        process.user?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                    },
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = process.exe ?: process.status,
+                        text = listOfNotNull("PID ${process.pid}", process.user?.takeIf { it.isNotBlank() })
+                            .joinToString(" · "),
                         modifier = Modifier.weight(1f),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -418,14 +403,12 @@ private fun ProcessCard(
                     )
                 }
 
-                if (process.cpuUsage > 0.1f) {
-                    Spacer(Modifier.height(8.dp))
-                    MetricBar(
-                        progress = process.cpuUsage / 100f,
-                        color = cpuColor.copy(alpha = 0.55f),
-                        height = 3.dp,
-                    )
-                }
+                Spacer(Modifier.height(6.dp))
+                MetricBar(
+                    progress = (process.cpuUsage / 100f).coerceIn(0f, 1f),
+                    color = cpuColor.copy(alpha = 0.55f),
+                    height = 3.dp,
+                )
             }
 
             Spacer(Modifier.width(8.dp))
@@ -466,6 +449,10 @@ private fun ProcessDetailDialog(
             InfoRow("可执行文件", process.exe ?: "—")
 
             Spacer(Modifier.height(12.dp))
+            if (process.creationTime == 0L) {
+                Text("无法验证进程身份，仅可查看")
+                return@Column
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
                     onClick = { onAction(process, KillAction.Stop) },
@@ -501,25 +488,6 @@ private fun LoadingCard() {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-    }
-}
-
-@Composable
-private fun LoadingMoreRow() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 16.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "加载更多…",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
     }
 }
 

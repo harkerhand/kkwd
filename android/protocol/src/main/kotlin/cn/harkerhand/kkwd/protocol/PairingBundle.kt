@@ -1,6 +1,6 @@
 // 二维码中的多地址配对包，对应 Rust 的 `PairingBundle`。
 //
-// App 扫描二维码后会为每个地址生成一个标准 `kkwd1_` 令牌，
+// App 扫描二维码后会为每个地址生成一个标准 `kkwd_` 令牌，
 // 然后逐个测试连接，由用户选择最终使用的地址。
 
 package cn.harkerhand.kkwd.protocol
@@ -13,14 +13,12 @@ data class PairingHost(
 )
 
 data class PairingBundle(
-    val version: Int,
     val port: Int,
     val serverPublicKey: ByteArray,
     val psk: ByteArray,
     val hosts: List<PairingHost>,
 ) {
     fun pairingInfo(host: String): PairingInfo = PairingInfo(
-        version = PairingTokens.VERSION,
         host = host,
         port = port,
         serverPublicKey = serverPublicKey,
@@ -42,12 +40,11 @@ data class PairingCandidate(
 }
 
 object PairingBundles {
-    const val PREFIX: String = "kkwdb1_"
-    const val VERSION: Int = 1
+    const val PREFIX: String = "kkwdb_"
 
     private val decoder: Base64.Decoder = Base64.getUrlDecoder()
 
-    /** 解析 `kkwdb1_` 多地址配对包。 */
+    /** 解析 `kkwdb_` 多地址配对包。 */
     fun decode(raw: String): PairingBundle {
         val trimmed = raw.trim()
         if (!trimmed.startsWith(PREFIX)) {
@@ -61,7 +58,6 @@ object PairingBundles {
 
         val bundle = try {
             val reader = PostcardReader(payload)
-            val version = reader.readU32().toInt()
             val port = reader.readU32().toInt()
             val publicKey = reader.readFixedBytes(32)
             val psk = reader.readFixedBytes(32)
@@ -74,16 +70,11 @@ object PairingBundles {
                 )
             }
             reader.ensureEnd()
-            PairingBundle(version, port, publicKey, psk, hosts)
+            PairingBundle(port, publicKey, psk, hosts)
         } catch (error: KkwdProtocolException) {
             throw PairingTokenException("配对二维码内容无法解析：${error.message}")
         }
 
-        if (bundle.version != VERSION) {
-            throw PairingTokenException(
-                "配对二维码版本不匹配：二维码为 v${bundle.version}，客户端支持 v$VERSION",
-            )
-        }
         if (bundle.port !in 1..65535) {
             throw PairingTokenException("端口号无效: ${bundle.port}")
         }
@@ -98,8 +89,8 @@ object PairingBundles {
 
     /**
      * 解析扫描结果，同时兼容：
-     * - `kkwdb1_` 多地址配对包；
-     * - 单个或多个 `kkwd1_` 令牌（换行 / 空白分隔）。
+     * - `kkwdb_` 多地址配对包；
+     * - 单个或多个 `kkwd_` 令牌（换行 / 空白分隔）。
      */
     fun parseCandidates(raw: String): List<PairingCandidate> {
         val trimmed = raw.trim()

@@ -5,8 +5,9 @@ use std::{
     io::ErrorKind,
     net::{TcpListener, TcpStream},
     sync::{
-        Arc, mpsc,
+        Arc,
         atomic::{AtomicUsize, Ordering},
+        mpsc,
     },
     thread,
     time::Duration,
@@ -14,9 +15,8 @@ use std::{
 
 use anyhow::Result;
 use kkwd_shared::{
-    ActionResult, BatchRequest, BatchResponse, EncryptedConnection, KillAction, ProcessInfo,
-    ProcessListResponse, ProcessQuery, ProtocolError, Request, Response, ServerInfo, Snapshot,
-    SortKey, SortOrder, SystemResponse,
+    ActionResult, BatchRequest, BatchResponse, EncryptedConnection, KillAction, ProcessId,
+    ProcessListResponse, ProtocolError, Request, Response, ServerInfo, Snapshot, SystemResponse,
 };
 
 use crate::{collector::SampleCommand, win};
@@ -37,7 +37,9 @@ impl ServerState {
     /// 请求采样线程生成快照。线程已退出时返回 None。
     fn snapshot(&self) -> Option<Arc<Snapshot>> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        self.sample_tx.send(SampleCommand::Snapshot(reply_tx)).ok()?;
+        self.sample_tx
+            .send(SampleCommand::Snapshot(reply_tx))
+            .ok()?;
         reply_rx.recv().ok()
     }
 }
@@ -135,14 +137,18 @@ fn handle_request(state: &ServerState, request: Request) -> Response {
                 system: snapshot.system.clone(),
             })
         }),
-        Request::Processes(query) => with_snapshot(state, |snapshot| {
-            Response::Processes(list_processes(snapshot, query))
+        Request::Processes => with_snapshot(state, |snapshot| {
+            Response::Processes(ProcessListResponse {
+                seq: snapshot.seq,
+                timestamp_ms: snapshot.timestamp_ms,
+                processes: snapshot.processes.clone(),
+            })
         }),
-        Request::Stop { pid } => with_snapshot(state, |snapshot| {
-            Response::Action(run_action(snapshot, pid, KillAction::Stop))
+        Request::Stop(target) => with_snapshot(state, |snapshot| {
+            Response::Action(run_action(snapshot, target, KillAction::Stop))
         }),
-        Request::Kill { pid } => with_snapshot(state, |snapshot| {
-            Response::Action(run_action(snapshot, pid, KillAction::Kill))
+        Request::Kill(target) => with_snapshot(state, |snapshot| {
+            Response::Action(run_action(snapshot, target, KillAction::Kill))
         }),
         Request::Batch(request) => with_snapshot(state, |snapshot| {
             Response::Batch(run_batch(snapshot, request))
@@ -170,111 +176,19 @@ fn process_name(snapshot: &Snapshot, pid: u32) -> Option<String> {
         .map(|process| process.name.clone())
 }
 
-fn list_processes(snapshot: &Snapshot, query: ProcessQuery) -> ProcessListResponse {
-    let mut processes = snapshot.processes.clone();
-
-    if let Some(needle) = query
-        .q
-        .as_deref()
-        .map(str::trim)
-        .filter(|needle| !needle.is_empty())
-    {
-        let needle = needle.to_lowercase();
-        processes.retain(|process| {
-            process.name.to_lowercase().contains(&needle)
-                || process
-                    .exe
-                    .as_deref()
-                    .is_some_and(|exe| exe.to_lowercase().contains(&needle))
-                || process
-                    .user
-                    .as_deref()
-                    .is_some_and(|user| user.to_lowercase().contains(&needle))
-        });
-    }
-
-    // 收藏按可执行文件名做包含匹配，命中后置顶，再按用户选择的字段排序。
-    let favorite_keywords: Vec<String> = query
-        .favorites
-        .iter()
-        .map(|keyword| keyword.trim().to_lowercase())
-        .filter(|keyword| !keyword.is_empty())
-        .collect();
-    let favorite_pids: HashSet<u32> = if favorite_keywords.is_empty() {
-        HashSet::new()
-    } else {
-        processes
-            .iter()
-            .filter(|process| {
-                let executable = executable_name(process).to_lowercase();
-                favorite_keywords
-                    .iter()
-                    .any(|keyword| executable.contains(keyword))
-            })
-            .map(|process| process.pid)
-            .collect()
-    };
-
-    processes.sort_by(|a, b| {
-        let by_favorite = favorite_pids.contains(&b.pid).cmp(&favorite_pids.contains(&a.pid));
-        let ordering = match query.sort {
-            SortKey::Pid => a.pid.cmp(&b.pid),
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortKey::Cpu => a.cpu_usage.total_cmp(&b.cpu_usage),
-            SortKey::Memory => a.memory.cmp(&b.memory),
-            SortKey::StartTime => a.start_time.cmp(&b.start_time),
-            SortKey::RunTime => a.run_time.cmp(&b.run_time),
-        };
-        let ordering = if query.order == SortOrder::Desc {
-            ordering.reverse()
-        } else {
-            ordering
-        };
-        by_favorite.then(ordering)
-    });
-
-    let total = processes.len();
-    let take = if query.limit == 0 {
-        usize::MAX
-    } else {
-        query.limit
-    };
-    let page: Vec<ProcessInfo> = processes
-        .into_iter()
-        .skip(query.offset)
-        .take(take)
-        .collect();
-
-    ProcessListResponse {
-        seq: snapshot.seq,
-        timestamp_ms: snapshot.timestamp_ms,
-        total,
-        processes: page,
-    }
-}
-
-/// 取进程可执行文件名；没有 exe 路径时退回进程名。
-fn executable_name(process: &ProcessInfo) -> &str {
-    process
-        .exe
-        .as_deref()
-        .and_then(|exe| exe.rsplit(|ch| ch == '\\' || ch == '/').next())
-        .filter(|name| !name.is_empty())
-        .unwrap_or(&process.name)
-}
-
 fn run_batch(snapshot: &Snapshot, request: BatchRequest) -> BatchResponse {
     let mut seen = HashSet::new();
     let results = request
-        .pids
+        .targets
         .iter()
-        .filter(|pid| seen.insert(**pid))
-        .map(|pid| run_action(snapshot, *pid, request.action))
+        .filter(|target| seen.insert(**target))
+        .map(|target| run_action(snapshot, *target, request.action))
         .collect();
     BatchResponse { results }
 }
 
-fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult {
+fn run_action(snapshot: &Snapshot, target: ProcessId, action: KillAction) -> ActionResult {
+    let pid = target.pid;
     let name = process_name(snapshot, pid);
 
     if pid == std::process::id() {
@@ -288,7 +202,7 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
     }
 
     let outcome = match action {
-        KillAction::Stop => match win::request_close(pid) {
+        KillAction::Stop => match win::request_close(target) {
             Ok(0) if name.is_none() => {
                 Err("未找到该进程（可能已退出），或它没有可关闭的顶层窗口".to_owned())
             }
@@ -296,7 +210,7 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
             Ok(count) => Ok(format!("已向 {count} 个顶层窗口发送 WM_CLOSE 关闭请求")),
             Err(error) => Err(error),
         },
-        KillAction::Kill => win::force_kill(pid).map(|_| "已发送强制结束请求".to_owned()),
+        KillAction::Kill => win::kill_verified(target).map(|_| "已发送强制结束请求".to_owned()),
     };
 
     let result = match outcome {
@@ -321,82 +235,4 @@ fn run_action(snapshot: &Snapshot, pid: u32, action: KillAction) -> ActionResult
         result.message
     );
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn process(pid: u32, name: &str, exe: Option<&str>, cpu_usage: f32) -> ProcessInfo {
-        ProcessInfo {
-            pid,
-            parent_pid: None,
-            name: name.to_owned(),
-            exe: exe.map(str::to_owned),
-            status: "Run".to_owned(),
-            cpu_usage,
-            memory: 0,
-            virtual_memory: 0,
-            start_time: 0,
-            run_time: 0,
-            user: None,
-        }
-    }
-
-    fn snapshot(processes: Vec<ProcessInfo>) -> Snapshot {
-        Snapshot {
-            seq: 1,
-            timestamp_ms: 0,
-            system: Default::default(),
-            processes,
-        }
-    }
-
-    #[test]
-    fn favorites_are_pinned_before_normal_sort() {
-        let snapshot = snapshot(vec![
-            process(10, "game.exe", Some(r"C:\Games\game.exe"), 80.0),
-            process(20, "Chrome.exe", Some(r"C:\Apps\Chrome.exe"), 1.0),
-            process(30, "chrome_helper.exe", Some(r"C:\Apps\chrome_helper.exe"), 5.0),
-            process(40, "notepad.exe", Some(r"C:\Windows\notepad.exe"), 20.0),
-        ]);
-        let response = list_processes(
-            &snapshot,
-            ProcessQuery {
-                q: None,
-                sort: SortKey::Cpu,
-                order: SortOrder::Desc,
-                limit: 0,
-                offset: 0,
-                favorites: vec!["chrome".to_owned()],
-            },
-        );
-
-        let pids: Vec<u32> = response.processes.iter().map(|process| process.pid).collect();
-        assert_eq!(pids, vec![30, 20, 10, 40]);
-        assert_eq!(response.total, 4);
-    }
-
-    #[test]
-    fn favorites_do_not_change_pagination_total() {
-        let snapshot = snapshot(vec![
-            process(10, "game.exe", Some(r"C:\Games\game.exe"), 80.0),
-            process(20, "Chrome.exe", Some(r"C:\Apps\Chrome.exe"), 1.0),
-        ]);
-        let response = list_processes(
-            &snapshot,
-            ProcessQuery {
-                q: None,
-                sort: SortKey::Cpu,
-                order: SortOrder::Desc,
-                limit: 1,
-                offset: 0,
-                favorites: vec!["chrome.exe".to_owned()],
-            },
-        );
-
-        assert_eq!(response.total, 2);
-        assert_eq!(response.processes.len(), 1);
-        assert_eq!(response.processes[0].pid, 20);
-    }
 }

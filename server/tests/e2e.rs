@@ -10,9 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kkwd_shared::{
-    EncryptedConnection, PairingInfo, ProcessQuery, Request, Response, SortKey, SortOrder,
-};
+use kkwd_shared::{EncryptedConnection, PairingInfo, ProcessId, Request, Response};
 
 fn kkwd_bin() -> &'static str {
     env!("CARGO_BIN_EXE_kkwd")
@@ -42,7 +40,7 @@ impl TestServer {
         let token = stdout
             .lines()
             .flat_map(str::split_whitespace)
-            .find(|word| word.starts_with("kkwd1_"))
+            .find(|word| word.starts_with("kkwd_"))
             .expect("pair 输出中应有配对令牌")
             .to_owned();
         let pairing = PairingInfo::decode(&token).unwrap();
@@ -149,23 +147,11 @@ fn encrypted_protocol_and_process_control() {
     };
     assert!(system.system.memory_total > 0);
 
-    let processes = match connection
-        .request(&Request::Processes(ProcessQuery {
-            q: None,
-            sort: SortKey::Cpu,
-            order: SortOrder::Desc,
-            limit: 5,
-            offset: 0,
-            favorites: Vec::new(),
-        }))
-        .unwrap()
-    {
+    let processes = match connection.request(&Request::Processes).unwrap() {
         Response::Processes(processes) => processes,
         other => panic!("unexpected: {other:?}"),
     };
-    assert!(processes.total > 0);
     assert!(!processes.processes.is_empty());
-    assert!(processes.processes.len() <= 5);
 
     // 启动一个 ping 进程并通过协议强制结束。
     let mut victim = Command::new("ping")
@@ -178,10 +164,16 @@ fn encrypted_protocol_and_process_control() {
     let victim_pid = victim.id();
 
     thread::sleep(Duration::from_millis(1200));
-    let action = match connection
-        .request(&Request::Kill { pid: victim_pid })
-        .unwrap()
-    {
+    let target = process_id(&mut connection, victim_pid);
+    let stale = ProcessId {
+        creation_time: target.creation_time + 1,
+        ..target
+    };
+    assert!(
+        matches!(connection.request(&Request::Kill(stale)).unwrap(), Response::Action(a) if !a.success)
+    );
+    assert!(victim.try_wait().unwrap().is_none());
+    let action = match connection.request(&Request::Kill(target)).unwrap() {
         Response::Action(action) => action,
         other => panic!("unexpected: {other:?}"),
     };
@@ -211,10 +203,23 @@ fn graceful_stop_gui_process() {
     let pid = gui.id();
 
     thread::sleep(Duration::from_millis(2000));
-    let action = match connection.request(&Request::Stop { pid }).unwrap() {
+    let target = process_id(&mut connection, pid);
+    let action = match connection.request(&Request::Stop(target)).unwrap() {
         Response::Action(action) => action,
         other => panic!("unexpected: {other:?}"),
     };
     assert!(action.success, "优雅结束失败: {action:?}");
     assert!(wait_exit(&mut gui), "GUI 进程未退出");
+}
+
+fn process_id(connection: &mut EncryptedConnection, pid: u32) -> ProcessId {
+    let Response::Processes(list) = connection.request(&Request::Processes).unwrap() else {
+        panic!()
+    };
+    let item = list.processes.iter().find(|p| p.pid == pid).unwrap();
+    assert_ne!(item.creation_time, 0);
+    ProcessId {
+        pid,
+        creation_time: item.creation_time,
+    }
 }

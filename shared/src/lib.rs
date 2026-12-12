@@ -4,7 +4,7 @@
 //!   的自定义 TCP 加密通道，负责握手、分块、加解密。
 //! - [`Request`] / [`Response`]：应用层请求与响应，使用 postcard 二进制序列化。
 //! - [`PairingInfo`]：手机端配对所需的地址、服务器公钥和预共享密钥，编码为
-//!   `kkwd1_...` 令牌。
+//!   `kkwd_...` 令牌。
 //!
 //! 手机端如果是 Rust（例如 Tauri 2 mobile），直接依赖本 crate 即可同时获得
 //! 加密、传输和消息类型；其他语言按本文件的类型定义实现等价协议。
@@ -18,23 +18,16 @@ pub use transport::EncryptedConnection;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
-/// 协议版本。消息布局或握手参数发生不兼容变化时递增。
-pub const PROTOCOL_VERSION: u32 = 1;
-
 /// 配对令牌前缀。
-pub const PAIRING_PREFIX: &str = "kkwd1_";
+pub const PAIRING_PREFIX: &str = "kkwd_";
 
 /// 多地址配对二维码前缀。二维码里放一个紧凑的 [`PairingBundle`]，
-/// App 解码后为每个地址生成独立的 `kkwd1_` 令牌并逐个测试连接。
-pub const PAIRING_BUNDLE_PREFIX: &str = "kkwdb1_";
-
-/// 多地址配对包版本。
-pub const PAIRING_BUNDLE_VERSION: u32 = 1;
+/// App 解码后为每个地址生成独立的 `kkwd_` 令牌并逐个测试连接。
+pub const PAIRING_BUNDLE_PREFIX: &str = "kkwdb_";
 
 /// 配对信息。手机端通过扫描 / 粘贴配对令牌获取。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairingInfo {
-    pub version: u32,
     /// 电脑在局域网中的地址（IP 或主机名）。
     pub host: String,
     pub port: u16,
@@ -45,7 +38,7 @@ pub struct PairingInfo {
 }
 
 impl PairingInfo {
-    /// 编码为 `kkwd1_<base64url(postcard)>` 令牌。
+    /// 编码为 `kkwd_<base64url(postcard)>` 令牌。
     pub fn encode(&self) -> Result<String, ProtocolError> {
         let bytes = postcard::to_allocvec(self)?;
         Ok(format!("{PAIRING_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)))
@@ -62,11 +55,8 @@ impl PairingInfo {
             .map_err(|_| ProtocolError::BadPairingToken)?;
         let info: Self =
             postcard::from_bytes(&bytes).map_err(|_| ProtocolError::BadPairingToken)?;
-        if info.version != PROTOCOL_VERSION {
-            return Err(ProtocolError::VersionMismatch(
-                info.version,
-                PROTOCOL_VERSION,
-            ));
+        if info.host.trim().is_empty() || info.port == 0 {
+            return Err(ProtocolError::BadPairingToken);
         }
         Ok(info)
     }
@@ -82,10 +72,9 @@ pub struct PairingHost {
 /// 二维码中的多地址配对包。
 ///
 /// 令牌 / PSK 只保存一份，所有地址共享；App 可以为每个地址重新编码出
-/// 兼容旧格式的 `kkwd1_` 令牌。
+/// 标准的 `kkwd_` 令牌。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairingBundle {
-    pub version: u32,
     pub port: u16,
     pub server_public_key: [u8; 32],
     pub psk: [u8; 32],
@@ -96,7 +85,6 @@ impl PairingBundle {
     /// 使用配对信息和地址列表创建配对包。
     pub fn new(info: &PairingInfo, hosts: Vec<PairingHost>) -> Self {
         Self {
-            version: PAIRING_BUNDLE_VERSION,
             port: info.port,
             server_public_key: info.server_public_key,
             psk: info.psk,
@@ -104,10 +92,13 @@ impl PairingBundle {
         }
     }
 
-    /// 编码为 `kkwdb1_<base64url(postcard)>`。
+    /// 编码为 `kkwdb_<base64url(postcard)>`。
     pub fn encode(&self) -> Result<String, ProtocolError> {
         let bytes = postcard::to_allocvec(self)?;
-        Ok(format!("{PAIRING_BUNDLE_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes)))
+        Ok(format!(
+            "{PAIRING_BUNDLE_PREFIX}{}",
+            URL_SAFE_NO_PAD.encode(bytes)
+        ))
     }
 
     /// 解码并校验配对包。
@@ -121,12 +112,6 @@ impl PairingBundle {
             .map_err(|_| ProtocolError::BadPairingBundle)?;
         let bundle: Self =
             postcard::from_bytes(&bytes).map_err(|_| ProtocolError::BadPairingBundle)?;
-        if bundle.version != PAIRING_BUNDLE_VERSION {
-            return Err(ProtocolError::BundleVersionMismatch(
-                bundle.version,
-                PAIRING_BUNDLE_VERSION,
-            ));
-        }
         if bundle.port == 0 || bundle.hosts.is_empty() {
             return Err(ProtocolError::BadPairingBundle);
         }
@@ -139,7 +124,6 @@ impl PairingBundle {
     /// 为指定地址构造标准的单地址配对信息。
     pub fn pairing_info(&self, host: impl Into<String>) -> PairingInfo {
         PairingInfo {
-            version: PROTOCOL_VERSION,
             host: host.into(),
             port: self.port,
             server_public_key: self.server_public_key,
@@ -155,7 +139,6 @@ impl PairingBundle {
 /// 服务器的静态信息，连接建立后由客户端主动请求。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
-    pub protocol_version: u32,
     pub hostname: Option<String>,
     pub os_name: Option<String>,
     pub os_version: Option<String>,
@@ -199,6 +182,8 @@ pub struct SystemStats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessInfo {
     pub pid: u32,
+    /// Windows FILETIME，0 表示无法验证身份。
+    pub creation_time: u64,
     pub parent_pid: Option<u32>,
     pub name: String,
     pub exe: Option<String>,
@@ -222,7 +207,7 @@ pub struct Snapshot {
     pub seq: u64,
     pub timestamp_ms: u64,
     pub system: SystemStats,
-    pub processes: Vec<ProcessInfo>,
+    pub processes: std::sync::Arc<Vec<ProcessInfo>>,
 }
 
 /// 整机指标响应：快照标识 + 数据。
@@ -233,48 +218,18 @@ pub struct SystemResponse {
     pub system: SystemStats,
 }
 
-/// 进程列表响应（已按查询条件过滤 / 排序 / 分页）。
+/// 进程列表响应（完整快照）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessListResponse {
     pub seq: u64,
     pub timestamp_ms: u64,
-    /// 过滤后的进程总数（分页前）。
-    pub total: usize,
-    pub processes: Vec<ProcessInfo>,
+    pub processes: std::sync::Arc<Vec<ProcessInfo>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum SortKey {
-    #[default]
-    Pid,
-    Name,
-    Cpu,
-    Memory,
-    StartTime,
-    RunTime,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum SortOrder {
-    #[default]
-    Asc,
-    Desc,
-}
-
-/// 进程列表查询条件。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ProcessQuery {
-    /// 按名称 / exe / 用户模糊搜索（不区分大小写）。
-    pub q: Option<String>,
-    pub sort: SortKey,
-    pub order: SortOrder,
-    /// 0 表示不限制。
-    pub limit: usize,
-    pub offset: usize,
-    /// 收藏的可执行文件名关键词；包含匹配，命中的进程排在最前面。
-    pub favorites: Vec<String>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ProcessId {
+    pub pid: u32,
+    pub creation_time: u64,
 }
 
 /// 结束方式：`stop` 尽量优雅（Windows 上发 WM_CLOSE），`kill` 强制终止。
@@ -288,7 +243,7 @@ pub enum KillAction {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchRequest {
     pub action: KillAction,
-    pub pids: Vec<u32>,
+    pub targets: Vec<ProcessId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -313,9 +268,9 @@ pub struct BatchResponse {
 pub enum Request {
     ServerInfo,
     System,
-    Processes(ProcessQuery),
-    Stop { pid: u32 },
-    Kill { pid: u32 },
+    Processes,
+    Stop(ProcessId),
+    Kill(ProcessId),
     Batch(BatchRequest),
     Ping,
 }

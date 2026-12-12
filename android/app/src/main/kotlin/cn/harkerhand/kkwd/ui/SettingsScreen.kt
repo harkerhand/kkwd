@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
@@ -100,7 +99,7 @@ fun SettingsScreen(
             SettingsRow(
                 title = "添加服务器",
                 startIcon = MiuixIcons.Add,
-                onClick = { viewModel.openScanner(returnToSettings = true) },
+                onClick = { viewModel.openScanner() },
             )
             if (server != null) {
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -191,13 +190,13 @@ private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit) {
     KkwdCard(
         modifier = Modifier
             .padding(top = 8.dp)
-            .height(112.dp),
+            .height(88.dp),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp),
+                .height(64.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (state.connection == ConnectionState.Connected) {
@@ -246,40 +245,27 @@ private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit) {
                     )
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = when (state.connection) {
-                            ConnectionState.Connecting -> "正在连接…"
-                            ConnectionState.Disconnected ->
-                                state.connectionError ?: "无法连接服务器"
-                            ConnectionState.Connected -> ""
-                        },
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (state.connection == ConnectionState.Connecting) {
-                            WarningColor
-                        } else {
-                            MiuixTheme.colorScheme.error
-                        },
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = onReconnect,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(),
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = state.currentServer?.label.orEmpty(),
+                            style = MiuixTheme.textStyles.title3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (state.connection == ConnectionState.Connecting) "正在连接…"
+                                else state.connectionError ?: "连接中断，正在重试",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = WarningColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = onReconnect, colors = ButtonDefaults.buttonColors()) {
+                        Icon(MiuixIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("刷新")
                     }
                 }

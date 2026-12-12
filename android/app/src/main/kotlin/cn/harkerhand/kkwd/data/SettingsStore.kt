@@ -14,6 +14,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -21,7 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.kkwdDataStore by preferencesDataStore(name = "kkwd_settings")
-private val SettingsKey = stringPreferencesKey("settings_json")
+private val SettingsKey = stringPreferencesKey("sealed_settings")
 
 data class StoredServer(
     val token: String,
@@ -53,11 +55,16 @@ class SettingsRepository(private val context: Context) {
             else throw error
         }
         .map { preferences -> preferences[SettingsKey]?.let(::decode) ?: AppSettings() }
+        .flowOn(Dispatchers.IO)
+
+    suspend fun discardUnsealedSettings() {
+        context.kkwdDataStore.edit { it.remove(stringPreferencesKey("settings_json")) }
+    }
 
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.kkwdDataStore.edit { preferences ->
             val current = preferences[SettingsKey]?.let(::decode) ?: AppSettings()
-            preferences[SettingsKey] = encode(transform(current))
+            preferences[SettingsKey] = SettingsCipher.seal(encode(transform(current)))
         }
     }
 
@@ -84,7 +91,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     private fun decode(raw: String): AppSettings = runCatching {
-        val root = JSONObject(raw)
+        val root = JSONObject(SettingsCipher.open(raw))
         val rawServers = root.optJSONArray("servers") ?: JSONArray()
         val servers = buildList {
             for (index in 0 until rawServers.length()) {

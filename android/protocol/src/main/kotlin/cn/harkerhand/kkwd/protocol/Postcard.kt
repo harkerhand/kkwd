@@ -233,7 +233,6 @@ internal class PostcardReader(private val data: ByteArray) {
 // ---------------------------------------------------------------------------
 
 internal fun encodePairingPayload(info: PairingInfo): ByteArray = PostcardWriter().apply {
-    writeU32(info.version.toLong())
     writeString(info.host)
     writeU32(info.port.toLong())
     writeFixedBytes(info.serverPublicKey)
@@ -242,7 +241,6 @@ internal fun encodePairingPayload(info: PairingInfo): ByteArray = PostcardWriter
 
 internal fun decodePairingPayload(bytes: ByteArray): PairingInfo {
     val reader = PostcardReader(bytes)
-    val version = reader.readU32().toInt()
     val host = reader.readString()
     val port = reader.readU32().toInt()
     val publicKey = reader.readFixedBytes(32)
@@ -250,40 +248,36 @@ internal fun decodePairingPayload(bytes: ByteArray): PairingInfo {
     reader.ensureEnd()
     if (port !in 1..65535) throw PairingTokenException("端口号无效: $port")
     if (host.isBlank()) throw PairingTokenException("服务器地址为空")
-    return PairingInfo(version, host, port, publicKey, psk)
+    return PairingInfo(host, port, publicKey, psk)
 }
 
 // ---------------------------------------------------------------------------
 // 请求
 // ---------------------------------------------------------------------------
 
+private fun PostcardWriter.writeTarget(target: ProcessId) {
+    writeU32(target.pid)
+    writeU64(target.creationTime)
+}
+
 internal fun encodeRequest(request: Request): ByteArray = PostcardWriter().apply {
     when (request) {
         Request.ServerInfo -> writeU32(0)
         Request.System -> writeU32(1)
-        is Request.Processes -> {
-            writeU32(2)
-            writeOptionString(request.query.q)
-            writeU32(request.query.sort.ordinal.toLong())
-            writeU32(request.query.order.ordinal.toLong())
-            writeUSize(request.query.limit)
-            writeUSize(request.query.offset)
-            writeUSize(request.query.favorites.size)
-            request.query.favorites.forEach { writeString(it) }
-        }
+        Request.Processes -> writeU32(2)
         is Request.Stop -> {
             writeU32(3)
-            writeU32(request.pid)
+            writeTarget(request.target)
         }
         is Request.Kill -> {
             writeU32(4)
-            writeU32(request.pid)
+            writeTarget(request.target)
         }
         is Request.Batch -> {
             writeU32(5)
             writeU32(request.request.action.ordinal.toLong())
-            writeUSize(request.request.pids.size)
-            request.request.pids.forEach { writeU32(it) }
+            writeUSize(request.request.targets.size)
+            request.request.targets.forEach { writeTarget(it) }
         }
         Request.Ping -> writeU32(6)
     }
@@ -310,7 +304,6 @@ internal fun decodeResponse(bytes: ByteArray): Response {
 }
 
 private fun PostcardReader.readServerInfo(): ServerInfo = ServerInfo(
-    protocolVersion = readU32().toInt(),
     hostname = readOptionString(),
     osName = readOptionString(),
     osVersion = readOptionString(),
@@ -350,12 +343,12 @@ private fun PostcardReader.readGpuInfo(): GpuInfo = GpuInfo(
 private fun PostcardReader.readProcessListResponse(): ProcessListResponse = ProcessListResponse(
     seq = readU64(),
     timestampMs = readU64(),
-    total = readUSize(),
     processes = readList { readProcessInfo() },
 )
 
 private fun PostcardReader.readProcessInfo(): ProcessInfo = ProcessInfo(
     pid = readU32(),
+    creationTime = readU64(),
     parentPid = readOptionU32(),
     name = readString(),
     exe = readOptionString(),

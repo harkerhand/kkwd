@@ -6,10 +6,15 @@
 
 #[cfg(windows)]
 mod imp {
+    use kkwd_shared::ProcessId;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+    use windows::Win32::Foundation::{FILETIME, HANDLE};
     use windows::Win32::System::Console::{
         CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle,
-        SetConsoleMode, SetConsoleOutputCP, STD_OUTPUT_HANDLE,
+        STD_OUTPUT_HANDLE, SetConsoleMode, SetConsoleOutputCP,
+    };
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -17,6 +22,57 @@ mod imp {
         WM_CLOSE,
     };
     use windows::core::BOOL;
+
+    struct ProcessHandle(HANDLE);
+
+    impl Drop for ProcessHandle {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    impl ProcessHandle {
+        fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<Self, String> {
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | access, false, pid) }
+                .map(Self)
+                .map_err(|error| describe_open_error(&error))
+        }
+
+        fn creation(&self) -> Result<u64, String> {
+            let mut created = FILETIME::default();
+            unsafe {
+                GetProcessTimes(
+                    self.0,
+                    &mut created,
+                    &mut FILETIME::default(),
+                    &mut FILETIME::default(),
+                    &mut FILETIME::default(),
+                )
+            }
+            .map_err(|e| format!("读取进程创建时间失败: {e}"))?;
+            Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+        }
+
+        fn verified(target: ProcessId, access: PROCESS_ACCESS_RIGHTS) -> Result<Self, String> {
+            let handle = Self::open(target.pid, access)?;
+            super::verify_identity(target.creation_time, handle.creation()?)?;
+            Ok(handle)
+        }
+    }
+
+    pub fn creation_time(pid: u32) -> Option<u64> {
+        ProcessHandle::open(pid, PROCESS_ACCESS_RIGHTS(0))
+            .ok()?
+            .creation()
+            .ok()
+    }
+
+    pub fn kill_verified(target: ProcessId) -> Result<(), String> {
+        let handle = ProcessHandle::verified(target, PROCESS_TERMINATE)?;
+        unsafe { TerminateProcess(handle.0, 1) }.map_err(|e| format!("终止进程失败: {e}"))
+    }
 
     struct CloseCtx {
         pid: u32,
@@ -59,7 +115,9 @@ mod imp {
     }
 
     /// 向进程的所有顶层窗口发送 `WM_CLOSE`，返回发送成功的窗口数。
-    pub fn request_close(pid: u32) -> Result<usize, String> {
+    pub fn request_close(target: ProcessId) -> Result<usize, String> {
+        let _handle = ProcessHandle::verified(target, PROCESS_ACCESS_RIGHTS(0))?;
+        let pid = target.pid;
         let mut ctx = CloseCtx { pid, windows: 0 };
         unsafe {
             EnumWindows(
@@ -98,7 +156,13 @@ mod imp {
     /// 非 Windows 终端默认支持 ANSI，无需处理。
     pub fn enable_ansi_console() {}
 
-    pub fn request_close(_pid: u32) -> Result<usize, String> {
+    pub fn creation_time(_: u32) -> Option<u64> {
+        None
+    }
+    pub fn kill_verified(target: kkwd_shared::ProcessId) -> Result<(), String> {
+        force_kill(target.pid)
+    }
+    pub fn request_close(_: kkwd_shared::ProcessId) -> Result<usize, String> {
         Err("优雅结束目前仅支持 Windows".to_owned())
     }
 
@@ -107,4 +171,19 @@ mod imp {
     }
 }
 
-pub use imp::{enable_ansi_console, force_kill, request_close};
+#[cfg(any(windows, test))]
+fn verify_identity(expected: u64, actual: u64) -> Result<(), String> {
+    if expected == 0 || expected != actual {
+        return Err("无法确认原进程身份，请刷新列表".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_reused_or_unknown_identity() {
+    assert!(verify_identity(0, 0).is_err());
+    assert!(verify_identity(123, 124).is_err());
+    assert!(verify_identity(123, 123).is_ok());
+}
+
+pub use imp::{creation_time, enable_ansi_console, force_kill, kill_verified, request_close};

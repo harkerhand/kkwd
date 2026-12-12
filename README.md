@@ -9,15 +9,16 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 - 进程列表：PID、父进程、名称、exe、状态、CPU、内存、虚拟内存、启动时间、运行时长、用户
 - 整机指标：CPU 总/每核、内存、交换区、开机时长、GPU 使用率 / 显存
 - **按需采样**：只有手机请求数据时才刷新系统指标；没有客户端时服务端不后台轮询、不持续唤醒 CPU
-- 搜索、排序、分页
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
 - 首次运行自动生成密钥，保存在用户目录的 `kkwd/config.toml`
-- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 设置两页，搜索、排序、分页与单个进程结束
+- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 设置两页，支持本地搜索、排序和结束进程
 - **扫码配对**：电脑终端打印二维码，二维码包含全部局域网地址；App 自动测试每个地址并让用户选择
 - **协议代码复用**：Android 端通过 JNI 直接调用 `shared/` 编译出的 64 位 `.so`，不在 Kotlin 里重写加密逻辑
 
 ## 快速开始
+
+请同步更新电脑和手机。首次启动新版 Android 客户端会清除旧的明文设置（包括配对、收藏和刷新偏好）。电脑端可保留现有配置，运行 kkwd pair 后重新扫码。
 
 ```bash
 cargo build --release -p kkwd
@@ -43,9 +44,9 @@ kkwd 配对信息（令牌包含密钥，请勿泄露）
   配置  : C:\Users\me\kkwd\config.toml
   地址  :
     [1] 以太网       192.168.1.5:9876
-        令牌: kkwd1_AQkxMC40Mi4w...
+        令牌: kkwd_AgkxMC40Mi4w...
     [2] WLAN         10.0.0.2:9876
-        令牌: kkwd1_AQ...
+        令牌: kkwd_Ag...
   （终端中还会打印包含以上全部地址的二维码）
 ```
 
@@ -63,8 +64,8 @@ set KKWD_CONFIG=D:\kkwd\config.toml
 
 功能：
 
-- **进程**：模糊搜索、CPU / 内存 / 名称排序、增量分页、单个进程优雅结束 / 强制结束
-- **收藏**：长按进程或手动输入可执行文件名关键词，包含匹配的进程置顶显示；下拉刷新后自动回到列表顶部
+- **进程**：模糊搜索、按 CPU、内存、名称、PID 或运行时长排序、单个进程优雅结束 / 强制结束
+- **收藏**：长按进程或手动输入可执行文件名关键词，包含匹配的进程置顶显示；刷新时保持滚动位置
 - **设置**：电脑主机名 / 系统版本与连接状态、多服务器切换、扫码添加 / 移除配对、修改服务器地址与端口、自动刷新与间隔；深浅色固定跟随系统
 - **弹窗**：统一居中显示，不使用底部弹出样式
 - **扫码**：CameraX + ZXing 自绘扫码界面，不依赖 Google Play 服务；扫码后自动测试所有地址并展示结果
@@ -131,7 +132,7 @@ pairing_psk = "YOwGhgPaG2hjvJF18ywBZpz7F9sLF7LSq0cVxP2gsSo="
 - `bind` 必须是 IP 地址，`0.0.0.0` 表示监听所有网卡
 - 服务端按需采样：只有手机请求系统 / 进程数据时才刷新 sysinfo；没有客户端时不会后台轮询
 - PID 文件与日志文件与配置文件同目录：`~/kkwd/kkwd.pid`、`~/kkwd/kkwd.log`
-- `run` 和 `start` 都会追加运行日志，记录启动、握手、连接异常及进程操作结果；日志时间戳为 Unix 毫秒
+- `run` 和 `start` 都会追加运行日志，记录启动、握手、连接异常及进程操作结果；日志时间戳为 Unix 毫秒，达到 5 MiB 时滚动并保留一份 kkwd.log.1
 - 不读取旧路径 `~/.kkwd.toml`；使用新配置后需重新配对手机
 - 删除配置文件会重新生成密钥，所有手机端需要重新配对
 
@@ -139,9 +140,9 @@ pairing_psk = "YOwGhgPaG2hjvJF18ywBZpz7F9sLF7LSq0cVxP2gsSo="
 
 ## 配对与安全
 
-- 配对令牌 `kkwd1_...` 包含服务器地址、公钥和 PSK。**它等同于管理员口令**，任何拿到令牌的设备都能控制这台电脑，请勿泄露。
-- `kkwd pair` 打印的二维码内容是 `kkwdb1_...` 多地址配对包：只保存一份公钥 / PSK，附带所有局域网地址；App 会为每个地址生成标准 `kkwd1_` 令牌并逐个测试。二维码同样包含管理员凭据，请勿截图分享。
-- 传输层由 Noise 加密并认证；PSK 错误或缺失的客户端无法完成握手。
+- 配对令牌 `kkwd_...` 包含服务器地址、公钥和 PSK。**它等同于管理员口令**，任何拿到令牌的设备都能控制这台电脑，请勿泄露。
+- `kkwd pair` 打印的二维码内容是 `kkwdb_...` 多地址配对包：只保存一份公钥 / PSK，附带所有局域网地址；App 会为每个地址生成标准 `kkwd_` 令牌并逐个测试。二维码同样包含管理员凭据，请勿截图分享。
+- 传输层由 Noise 加密并认证；服务端在首条加密请求通过验证后确认客户端持有 PSK。
 - 每次连接使用临时 X25519 密钥，具备前向保密；重放不能通过 Noise nonce 校验。
 - 当前所有手机端共享同一个 PSK，没有按设备区分权限。需要更强隔离时可以轮换 PSK（删除配置重新生成）。
 - 只适合可信局域网，不要将端口暴露到公网。
@@ -174,7 +175,7 @@ pair     显示手机端配对信息
 - 服务器静态公钥：配对令牌中的 `server_public_key`（32 字节）
 - 客户端（发起方）不需要静态密钥
 
-握手共 2 条消息，之后进入 transport 模式。
+双方使用固定的 Noise prologue（ASCII 字符串 kkwd）。握手共 2 条消息，之后进入 transport 模式。
 
 ### 2. 帧格式
 
@@ -207,10 +208,10 @@ TCP 流上的每条 Noise 消息：
 enum Request {
     ServerInfo,
     System,
-    Processes(ProcessQuery),   // q / sort / order / limit / offset / favorites
-    Stop { pid: u32 },         // WM_CLOSE
-    Kill { pid: u32 },         // TerminateProcess
-    Batch(BatchRequest),       // action: stop|kill, pids
+    Processes,                 // 完整快照
+    Stop(ProcessId),           // WM_CLOSE
+    Kill(ProcessId),           // TerminateProcess
+    Batch(BatchRequest),       // action: stop|kill, targets
     Ping,
 }
 
@@ -225,7 +226,7 @@ enum Response {
 }
 ```
 
-`ProcessQuery.favorites` 是收藏关键词列表。服务端按可执行文件名做不区分大小写的包含匹配，并在排序前把命中的进程置顶，因此分页后的每一页都会保持收藏优先。
+手机在本地搜索、排序和置顶收藏。每次刷新替换完整快照。单个和批量操作都携带 PID 与 Windows 原始 FILETIME 创建时间。无法读取创建时间的进程仅供查看。
 
 完整字段见 `shared/src/lib.rs`。
 
@@ -293,4 +294,4 @@ cargo test -p kkwd qr::tests           # 终端二维码可被真实解码器读
 - 所有手机端共享同一 PSK；协议本身没有设备级权限模型。
 - Android 客户端仅支持 64 位 ABI，不支持 Android 7.x 及更早版本。
 - 配对只支持扫描二维码；没有相机或拒绝相机权限时无法完成首次配对。
-- 配对令牌保存在应用私有 DataStore 中（不加密），且已禁用系统备份；请勿在已 root 或不可信设备上使用。
+- 配对令牌经 Android Keystore 管理的 AES-GCM 密钥加密后写入 DataStore，且已禁用系统备份；请勿在已 root 或不可信设备上使用。

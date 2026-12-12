@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    io::Write,
     net::SocketAddr,
     path::{Path, PathBuf},
 };
@@ -75,13 +76,8 @@ pub fn log_path(config_path: &Path) -> PathBuf {
 impl Config {
     /// 读取配置；不存在时生成密钥并写入。
     pub fn load_or_create(path: &Path) -> Result<(Self, bool)> {
-        if path.exists() {
-            let text = fs::read_to_string(path)
-                .with_context(|| format!("无法读取配置文件 {}", path.display()))?;
-            let config: Config = toml::from_str(&text)
-                .with_context(|| format!("配置文件格式错误: {}", path.display()))?;
-            config.validate()?;
-            Ok((config, false))
+        if path.try_exists()? {
+            Self::read(path)
         } else {
             let (private_key, public_key) = generate_keypair()?;
             let config = Config {
@@ -92,14 +88,38 @@ impl Config {
                     pairing_psk: STANDARD.encode(random_psk()),
                 },
             };
-            if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
                 fs::create_dir_all(parent)
                     .with_context(|| format!("无法创建目录 {}", parent.display()))?;
             }
-            fs::write(path, toml::to_string_pretty(&config)?)
-                .with_context(|| format!("无法写入配置文件 {}", path.display()))?;
-            Ok((config, true))
+            let dir = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+            temp.write_all(toml::to_string_pretty(&config)?.as_bytes())?;
+            temp.as_file().sync_all()?;
+            match temp.persist_noclobber(path) {
+                Ok(_) => Ok((config, true)),
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Self::read(path),
+                Err(e) => {
+                    Err(e.error).with_context(|| format!("无法写入配置文件 {}", path.display()))
+                }
+            }
         }
+    }
+
+    fn read(path: &Path) -> Result<(Self, bool)> {
+        let text = fs::read_to_string(path)
+            .with_context(|| format!("无法读取配置文件 {}", path.display()))?;
+        // TOML 解析器的完整错误可能包含私钥原文。
+        let config: Config = toml::from_str(&text)
+            .map_err(|_| anyhow::anyhow!("配置文件格式错误: {}", path.display()))?;
+        config.validate()?;
+        Ok((config, false))
     }
 
     pub fn validate(&self) -> Result<()> {

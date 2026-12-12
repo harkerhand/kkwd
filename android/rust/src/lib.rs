@@ -11,18 +11,18 @@
 use std::{
     collections::HashMap,
     net::{TcpStream, ToSocketAddrs},
-    panic::{catch_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
-        atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 use jni::{
+    JNIEnv,
     objects::{JByteArray, JClass, JString},
     sys::{jbyteArray, jint, jlong},
-    JNIEnv,
 };
 use kkwd_shared::{EncryptedConnection, PairingInfo, Request};
 
@@ -43,7 +43,9 @@ fn registry() -> &'static Mutex<HashMap<u64, SharedConnection>> {
 
 /// 锁中毒时继续使用内部数据，避免一次 panic 让整个协议核心不可用。
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn throw_io(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
@@ -52,12 +54,9 @@ fn throw_io(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
 
 fn connect_impl(token: &str, timeout_ms: i32, read_timeout_ms: i32) -> Result<u64, String> {
     let pairing = PairingInfo::decode(token).map_err(|error| format!("配对令牌无效: {error}"))?;
-    let timeout = Duration::from_millis(
-        (timeout_ms.max(1_000) as u64).min(MAX_CONNECT_TIMEOUT_MS),
-    );
-    let read_timeout = Duration::from_millis(
-        (read_timeout_ms.max(1_000) as u64).min(MAX_READ_TIMEOUT_MS),
-    );
+    let timeout = Duration::from_millis((timeout_ms.max(1_000) as u64).min(MAX_CONNECT_TIMEOUT_MS));
+    let read_timeout =
+        Duration::from_millis((read_timeout_ms.max(1_000) as u64).min(MAX_READ_TIMEOUT_MS));
 
     let addresses = (pairing.host.as_str(), pairing.port)
         .to_socket_addrs()
@@ -82,12 +81,8 @@ fn connect_impl(token: &str, timeout_ms: i32, read_timeout_ms: i32) -> Result<u6
         format!("无法连接 {}:{}：{detail}", pairing.host, pairing.port)
     })?;
 
-    let connection = EncryptedConnection::connect(
-        stream,
-        &pairing.server_public_key,
-        &pairing.psk,
-    )
-    .map_err(|error| format!("加密握手失败: {error}"))?;
+    let connection = EncryptedConnection::connect(stream, &pairing.server_public_key, &pairing.psk)
+        .map_err(|error| format!("加密握手失败: {error}"))?;
 
     // shared 默认给长连接 300 秒读取超时；手机端请求需要更快失败。
     connection
@@ -114,12 +109,13 @@ fn request_impl(handle: i64, payload: Vec<u8>) -> Result<Vec<u8>, String> {
 
     let result = {
         let mut connection = lock_unpoisoned(&connection);
-        connection.request(&request)
+        connection
+            .send(&request)
+            .and_then(|_| connection.recv_bytes())
     };
 
     match result {
-        Ok(response) => postcard::to_allocvec(&response)
-            .map_err(|error| format!("响应编码错误: {error}")),
+        Ok(response) => Ok(response),
         Err(error) => {
             // 请求失败后连接状态不可信，直接丢弃；Kotlin 侧会重新建立连接。
             lock_unpoisoned(registry()).remove(&handle);

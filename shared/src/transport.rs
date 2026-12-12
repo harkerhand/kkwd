@@ -60,6 +60,7 @@ impl EncryptedConnection {
     ) -> Result<Self, ProtocolError> {
         prepare_stream(&stream)?;
         let mut handshake = Builder::new(noise_params())
+            .prologue(b"kkwd")
             .local_private_key(server_private_key)
             .psk(PSK_INDEX, psk)
             .build_responder()?;
@@ -85,6 +86,7 @@ impl EncryptedConnection {
     ) -> Result<Self, ProtocolError> {
         prepare_stream(&stream)?;
         let mut handshake = Builder::new(noise_params())
+            .prologue(b"kkwd")
             .remote_public_key(server_public_key)
             .psk(PSK_INDEX, psk)
             .build_initiator()?;
@@ -131,6 +133,16 @@ impl EncryptedConnection {
 
     /// 接收一条完整应用消息并反序列化。
     pub fn recv<T: DeserializeOwned>(&mut self) -> Result<T, ProtocolError> {
+        let data = self.recv_bytes()?;
+        let (value, rest) = postcard::take_from_bytes(&data)?;
+        if !rest.is_empty() {
+            return Err(ProtocolError::BadFrame);
+        }
+        Ok(value)
+    }
+
+    /// JNI 直接转交已认证的响应，避免再构造、序列化整份快照。
+    pub fn recv_bytes(&mut self) -> Result<Vec<u8>, ProtocolError> {
         let mut data = Vec::new();
         loop {
             let frame = read_frame(&mut self.stream)?;
@@ -148,7 +160,7 @@ impl EncryptedConnection {
                 break;
             }
         }
-        Ok(postcard::from_bytes(&data)?)
+        Ok(data)
     }
 
     /// 发送请求并等待对应响应。

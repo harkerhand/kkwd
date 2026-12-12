@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use kkwd_shared::{GpuInfo, PROTOCOL_VERSION, ProcessInfo, ServerInfo, Snapshot, SystemStats};
+use kkwd_shared::{GpuInfo, ProcessInfo, ServerInfo, Snapshot, SystemStats};
 use sysinfo::{
     CpuRefreshKind, Gpus, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System,
     UpdateKind, Users,
@@ -74,6 +74,7 @@ impl Collector {
 
     /// 采一次样。两次 `tick` 之间至少间隔 `MIN_SAMPLE_INTERVAL`。
     pub fn tick(&mut self) -> Snapshot {
+        let sample_start = now_ms();
         self.refresh();
         self.seq += 1;
 
@@ -81,14 +82,13 @@ impl Collector {
             seq: self.seq,
             timestamp_ms: now_ms(),
             system: self.system_stats(),
-            processes: self.process_list(),
+            processes: self.process_list(sample_start).into(),
         }
     }
 
     /// 采集静态信息（CPU 型号、核心数、操作系统等）。
     pub fn server_info(&self, started_at_ms: u64) -> ServerInfo {
         ServerInfo {
-            protocol_version: PROTOCOL_VERSION,
             hostname: System::host_name().ok(),
             os_name: System::name().ok(),
             os_version: System::long_os_version().ok(),
@@ -133,13 +133,20 @@ impl Collector {
         }
     }
 
-    fn process_list(&self) -> Vec<ProcessInfo> {
+    fn process_list(&self, sample_start: u64) -> Vec<ProcessInfo> {
         let mut processes: Vec<ProcessInfo> = self
             .sys
             .processes()
             .iter()
             .map(|(pid, process)| ProcessInfo {
                 pid: pid.as_u32(),
+                creation_time: crate::win::creation_time(pid.as_u32())
+                    .filter(|time| {
+                        // 采样期间出现的新 PID 等下一帧再允许操作。
+                        let unix_ms = (time / 10_000).saturating_sub(11_644_473_600_000);
+                        unix_ms < sample_start && unix_ms / 1000 == process.start_time()
+                    })
+                    .unwrap_or(0),
                 parent_pid: process.parent().map(|parent| parent.as_u32()),
                 name: process.name().to_string_lossy().into_owned(),
                 exe: process

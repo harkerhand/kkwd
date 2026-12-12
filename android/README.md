@@ -4,9 +4,9 @@ Miuix（HyperOS / MIUI 风格）Android 客户端，通过局域网连接 Window
 
 ## 功能
 
-- **进程**：模糊搜索、按 CPU / 内存 / 名称排序、增量分页、单个进程优雅结束 / 强制结束
+- **进程**：模糊搜索、按 CPU / 内存 / 名称 / PID / 运行时长本地排序、单个进程优雅结束 / 强制结束
 - **进程详情**：长字段单行显示，可横向滚动查看；结束操作并排显示
-- **收藏**：长按进程或手动输入可执行文件名关键词，包含匹配的进程置顶；下拉刷新、搜索、排序后列表回到顶部
+- **收藏**：长按进程或手动输入可执行文件名关键词，包含匹配的进程置顶；搜索、排序后列表回到顶部
 - **切换动画**：进程 / 设置标签切换使用横向滑动过渡
 - **扫码配对**：CameraX + ZXing 扫码；二维码包含电脑全部局域网地址
 - **连接测试**：扫码后逐个执行 Noise 握手 + ServerInfo 请求，展示每个地址的可连接状态，由用户选择
@@ -29,12 +29,14 @@ android/
 │   ├── NativeKkwdClient JNI 绑定与 .so 加载
 │   └── KkwdClient       连接包装、请求串行化
 └── app/                 Android + Miuix UI
-    ├── MainViewModel    连接轮询、进程分页与操作状态
+    ├── MainViewModel    界面状态与设置
+    ├── ConnectionManager 连接、重试和请求调度
+    ├── ProcessList.kt   本地搜索、排序与收藏置顶
     ├── data/            DataStore 设置
     └── ui/              进程 / 设置 / 配对页
 ```
 
-**协议不在 Kotlin 中重写。** `android/rust` 直接依赖仓库根目录的 `shared/`，用 `cargo-ndk` 编译成 `libkkwd_core.so`：
+**加密传输由 Rust 负责。** `android/rust` 直接依赖仓库根目录的 `shared/`，用 `cargo-ndk` 编译成 `libkkwd_core.so`：
 
 ```
 Kotlin UI
@@ -52,7 +54,7 @@ Kotlin postcard 读取器 ──> UI 模型
 
 JNI 只暴露三个函数：
 
-- `nativeConnect(token, timeoutMs) -> handle`：令牌解析、TCP 连接、加密握手
+- `nativeConnect(token, timeoutMs, readTimeoutMs) -> handle`：令牌解析、TCP 连接、加密握手
 - `nativeRequest(handle, requestBytes) -> responseBytes`：postcard 请求 / 响应
 - `nativeClose(handle)`：释放连接
 
@@ -60,9 +62,9 @@ JNI 只暴露三个函数：
 
 ### 扫码配对流程
 
-1. 电脑执行 `kkwd pair`，枚举所有可用局域网地址，打印每个地址的 `kkwd1_` 令牌，并在终端显示内容为 `kkwdb1_` 多地址配对包的二维码。
+1. 电脑执行 `kkwd pair`，枚举所有可用局域网地址，打印每个地址的 `kkwd_` 令牌，并在终端显示内容为 `kkwdb_` 多地址配对包的二维码。
 2. App 用 CameraX 预览、ZXing 解码（设置 `ALSO_INVERTED`，兼容深色/浅色终端），不依赖 Google Play 服务。
-3. App 解析配对包，为每个地址重新生成标准 `kkwd1_` 令牌。
+3. App 解析配对包，为每个地址重新生成标准 `kkwd_` 令牌。
 4. 对每个地址执行完整的 Noise 握手并请求 `ServerInfo`，展示“可连接 / 无法连接”及服务器名称。
 5. 用户选择地址后保存令牌；之后可在设置中修改主机 / 端口，密钥保持不变，令牌会重新编码。
 
@@ -114,7 +116,7 @@ app/build/outputs/apk/debug/app-debug.apk
 app/build/outputs/apk/release/app-release.apk   # 配置签名后
 ```
 
-当前 Release 约 **3.5 MB**（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
+Release 包含原生库和扫码组件（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
 
 ### Release 签名
 
@@ -167,7 +169,7 @@ KEY_PASSWORD=******
 
 ## 安全
 
-- 配对令牌等同于管理员口令，只保存在应用私有 DataStore 中；界面不展示完整令牌。
+- 配对令牌等同于管理员口令，由 Android Keystore 管理的 AES-GCM 密钥加密后保存在应用私有 DataStore 中；界面不展示完整令牌。
 - `allowBackup=false`，并通过 `data_extraction_rules.xml` 排除云备份与设备迁移。
 - 传输层由 Noise `NKpsk2` 加密并认证，客户端每次连接生成临时 X25519 密钥。
 - 令牌以明文存储于应用私有目录，未使用 Android Keystore 二次加密；已 root 设备上不保证安全。

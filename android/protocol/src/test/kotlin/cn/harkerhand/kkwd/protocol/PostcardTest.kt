@@ -19,21 +19,10 @@ class PostcardTest {
             "00" to Request.ServerInfo,
             "01" to Request.System,
             "06" to Request.Ping,
-            "03e121" to Request.Stop(4321),
-            "04bd44" to Request.Kill(8765),
-            "0501040102ac02f0a204" to Request.Batch(
-                BatchRequest(KillAction.Kill, listOf(1, 2, 300, 70_000)),
-            ),
-            "02010be6b58be8af95207465737402013264010a6368726f6d652e657865" to Request.Processes(
-                ProcessQuery(
-                    q = "测试 test",
-                    sort = SortKey.Cpu,
-                    order = SortOrder.Desc,
-                    limit = 50,
-                    offset = 100,
-                    favorites = listOf("chrome.exe"),
-                ),
-            ),
+            "03e121ac02" to Request.Stop(ProcessId(4321, 300)),
+            "04bd4401" to Request.Kill(ProcessId(8765, 1)),
+            "0501010102" to Request.Batch(BatchRequest(KillAction.Kill, listOf(ProcessId(1, 2)))),
+            "02" to Request.Processes,
         )
 
         vectors.forEach { (expected, request) ->
@@ -43,11 +32,10 @@ class PostcardTest {
 
     @Test
     fun `解析 ServerInfo 响应`() {
-        val hex = "000101074b4b57442d5043010757696e646f7773010a57696e646f7773203131000f" +
+        val hex = "0001074b4b57442d5043010757696e646f7773010a57696e646f7773203131000f" +
             "546573742043505520e6b58be8af95010810e80780bcaaa2b931"
         val info = (decodeResponse(hex.hexToBytes()) as Response.ServerInfo).info
 
-        assertEquals(1, info.protocolVersion)
         assertEquals("KKWD-PC", info.hostname)
         assertEquals("Windows", info.osName)
         assertEquals("Windows 11", info.osVersion)
@@ -82,15 +70,15 @@ class PostcardTest {
 
     @Test
     fun `解析进程列表响应`() {
-        val hex = "020781d095ffbc317b0192210010e6b58be8af95e8bf9be7a88b2e6578650114433a5c" +
+        val hex = "020781d095ffbc31019221ac020010e6b58be8af95e8bf9be7a88b2e6578650114433a5c" +
             "e6b58be8af955ce8bf9be7a88b2e6578650352756e00004c418080808002808080800880" +
             "a0f8fa05901c00"
         val response = (decodeResponse(hex.hexToBytes()) as Response.Processes).processes
 
         assertEquals(7, response.seq)
-        assertEquals(123, response.total)
         val process = response.processes.single()
         assertEquals(4242, process.pid)
+        assertEquals(300L, process.creationTime)
         assertNull(process.parentPid)
         assertEquals("测试进程.exe", process.name)
         assertEquals("C:\\测试\\进程.exe", process.exe)
@@ -140,7 +128,7 @@ class PostcardTest {
             decodeResponse(byteArrayOf(0x7F))
         }
         assertThrows(PairingTokenException::class.java) {
-            PairingTokens.decode("kkwd1_AQ")
+            PairingTokens.decode("kkwd_Ag")
         }
     }
 }

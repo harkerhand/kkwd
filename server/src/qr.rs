@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn renders_square_qr_with_quiet_zone() {
-        let token = "kkwd1_AQsxOTIuMTY4LjEuNZRNAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ";
+        let token = "kkwd_AgsxOTIuMTY4LjEuNZRNAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ";
         let lines = render_ansi(token).unwrap();
         assert!(!lines.is_empty());
 
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn qr_matrix_has_enough_modules_for_token() {
-        let token = "kkwd1_AQsxOTIuMTY4LjEuNZRNAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ";
+        let token = "kkwd_AgsxOTIuMTY4LjEuNZRNAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ";
         let code = QrCode::with_error_correction_level(token.as_bytes(), EcLevel::M).unwrap();
         // 21 是版本 1 的最小尺寸；实际令牌会产生更大的版本。
         assert!(code.width() > 21);
@@ -178,7 +178,6 @@ mod tests {
     fn qrcode_fixture_bundle() -> kkwd_shared::PairingBundle {
         let (_, public) = kkwd_shared::transport::generate_keypair().unwrap();
         let info = kkwd_shared::PairingInfo {
-            version: kkwd_shared::PROTOCOL_VERSION,
             host: "192.168.1.5".to_owned(),
             port: 9876,
             server_public_key: public.try_into().unwrap(),

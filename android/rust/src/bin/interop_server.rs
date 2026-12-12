@@ -2,7 +2,7 @@
 //!
 //! 启动后在标准输出打印两行：
 //! ```text
-//! TOKEN kkwd1_...
+//! TOKEN kkwd_...
 //! PORT 12345
 //! ```
 //! 然后等待一个客户端连接，按真实协议处理请求直到断开。
@@ -16,8 +16,7 @@ use std::{
 
 use kkwd_shared::{
     ActionResult, BatchResponse, EncryptedConnection, GpuInfo, PairingInfo, ProcessInfo,
-    ProcessListResponse, PROTOCOL_VERSION, Request, Response, ServerInfo, SystemResponse,
-    SystemStats,
+    ProcessListResponse, Request, Response, ServerInfo, SystemResponse, SystemStats,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -27,12 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (server_private, server_public) = kkwd_shared::transport::generate_keypair()?;
     let psk = kkwd_shared::transport::random_psk();
     let pairing = PairingInfo {
-        version: PROTOCOL_VERSION,
         host: "127.0.0.1".to_owned(),
         port,
-        server_public_key: server_public
-            .try_into()
-            .map_err(|_| "生成公钥失败")?,
+        server_public_key: server_public.try_into().map_err(|_| "生成公钥失败")?,
         psk,
     };
 
@@ -45,13 +41,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn serve(stream: TcpStream, private_key: &[u8], psk: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+fn serve(
+    stream: TcpStream,
+    private_key: &[u8],
+    psk: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut connection = EncryptedConnection::accept(stream, private_key, psk)?;
-    loop {
-        let request: Request = match connection.recv() {
-            Ok(request) => request,
-            Err(_) => break,
-        };
+    while let Ok(request) = connection.recv::<Request>() {
         connection.send(&handle_request(request))?;
     }
     Ok(())
@@ -80,19 +76,12 @@ fn handle_request(request: Request) -> Response {
                 }],
             },
         }),
-        Request::Processes(query) => {
-            let total = query
-                .limit
-                .saturating_mul(1000)
-                .saturating_add(query.offset)
-                .saturating_add(1);
+        Request::Processes => {
             let process = ProcessInfo {
                 pid: 4242,
                 parent_pid: Some(1000),
-                name: format!(
-                    "q={:?}, sort={:?}, order={:?}",
-                    query.q, query.sort, query.order
-                ),
+                name: "测试.exe".into(),
+                creation_time: 133000000000000001,
                 exe: Some("C:\\测试 目录\\进程.exe".to_owned()),
                 status: "Run".to_owned(),
                 cpu_usage: 12.75,
@@ -105,17 +94,16 @@ fn handle_request(request: Request) -> Response {
             Response::Processes(ProcessListResponse {
                 seq: 42,
                 timestamp_ms: 1_700_000_000_000,
-                total,
-                processes: vec![process],
+                processes: vec![process].into(),
             })
         }
-        Request::Stop { pid } => Response::Action(ActionResult {
+        Request::Stop(kkwd_shared::ProcessId { pid, .. }) => Response::Action(ActionResult {
             pid,
             name: Some("待关闭进程".to_owned()),
             success: true,
             message: format!("已向 {pid} 发送 WM_CLOSE"),
         }),
-        Request::Kill { pid } => Response::Action(ActionResult {
+        Request::Kill(kkwd_shared::ProcessId { pid, .. }) => Response::Action(ActionResult {
             pid,
             name: None,
             success: false,
@@ -123,13 +111,16 @@ fn handle_request(request: Request) -> Response {
         }),
         Request::Batch(request) => {
             let results = request
-                .pids
+                .targets
                 .iter()
-                .map(|pid| ActionResult {
-                    pid: *pid,
-                    name: Some(format!("进程-{pid}")),
-                    success: true,
-                    message: format!("动作 {:?} 已执行", request.action),
+                .map(|target| {
+                    let pid = target.pid;
+                    ActionResult {
+                        pid,
+                        name: Some(format!("进程-{pid}")),
+                        success: true,
+                        message: format!("动作 {:?} 已执行", request.action),
+                    }
                 })
                 .collect();
             Response::Batch(BatchResponse { results })
@@ -140,7 +131,6 @@ fn handle_request(request: Request) -> Response {
 
 fn sample_server_info() -> ServerInfo {
     ServerInfo {
-        protocol_version: PROTOCOL_VERSION,
         hostname: Some("KKWD-测试主机".to_owned()),
         os_name: Some("Windows".to_owned()),
         os_version: Some("Windows 11 Pro 测试版".to_owned()),

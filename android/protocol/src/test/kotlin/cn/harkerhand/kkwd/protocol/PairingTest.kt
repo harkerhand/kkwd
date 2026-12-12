@@ -8,14 +8,12 @@ import org.junit.Test
 class PairingTest {
     // 由 Rust 侧 PairingInfo::encode 生成的固定向量。
     private val rustToken =
-        "kkwd1_AQsxOTIuMTY4LjEuNZRNAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGrq6urq6urq6urq6urq6ur" +
-            "q6urq6urq6urq6urq6urqw"
+        "kkwd_CzE5Mi4xNjguMS41lE0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAaurq6urq6urq6urq6urq6urq6urq6urq6urq6urq6ur"
 
     @Test
     fun `解析 Rust 生成的配对令牌`() {
         val info = PairingTokens.decode(rustToken)
 
-        assertEquals(1, info.version)
         assertEquals("192.168.1.5", info.host)
         assertEquals(9876, info.port)
         assertArrayEquals(ByteArray(32) { 0x01 }, info.serverPublicKey)
@@ -25,7 +23,6 @@ class PairingTest {
     @Test
     fun `重新编码得到相同令牌`() {
         val info = PairingInfo(
-            version = 1,
             host = "192.168.1.5",
             port = 9876,
             serverPublicKey = ByteArray(32) { 0x01 },
@@ -40,26 +37,25 @@ class PairingTest {
             PairingTokens.decode("not-a-token")
         }
         assertThrows(PairingTokenException::class.java) {
-            PairingTokens.decode("kkwd1_$$$$")
+            PairingTokens.decode("kkwd_$$$$")
         }
         assertThrows(PairingTokenException::class.java) {
-            PairingTokens.decode("kkwd1_")
+            PairingTokens.decode("kkwd_")
         }
     }
 
     // 由 Rust 端 PairingBundle 生成的固定向量。
     private val rustBundle =
-        "kkwdb1_AZRNEREREREREREREREREREREREREREREREREREREREREREiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIgIBCeS7peWkque9kQsxOTIuMTY4LjEuNQEFV2ktRmkIMTAuMC4wLjI"
+        "kkwdb_lE0RERERERERERERERERERERERERERERERERERERERERESIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiAgEJ5Lul5aSq572RCzE5Mi4xNjguMS41AQVXaS1GaQgxMC4wLjAuMg"
     private val rustToken1 =
-        "kkwd1_AQsxOTIuMTY4LjEuNZRNEREREREREREREREREREREREREREREREREREREREREREiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg"
+        "kkwd_CzE5Mi4xNjguMS41lE0RERERERERERERERERERERERERERERERERERERERERESIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi"
     private val rustToken2 =
-        "kkwd1_AQgxMC4wLjAuMpRNEREREREREREREREREREREREREREREREREREREREREREiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg"
+        "kkwd_CDEwLjAuMC4ylE0RERERERERERERERERERERERERERERERERERERERERESIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi"
 
     @Test
     fun `解析多地址配对二维码`() {
         val bundle = PairingBundles.decode(rustBundle)
 
-        assertEquals(1, bundle.version)
         assertEquals(9876, bundle.port)
         assertArrayEquals(ByteArray(32) { 0x11 }, bundle.serverPublicKey)
         assertArrayEquals(ByteArray(32) { 0x22 }, bundle.psk)
@@ -81,7 +77,7 @@ class PairingTest {
     }
 
     @Test
-    fun `兼容单个或多个旧令牌`() {
+    fun `兼容单个或多个单地址令牌`() {
         val single = PairingBundles.parseCandidates(rustToken1)
         assertEquals(1, single.size)
         assertEquals("192.168.1.5", single[0].host)

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,10 +53,6 @@ fun MainScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val processScroll = MiuixScrollBehavior(rememberTopAppBarState())
 
-    LaunchedEffect(state.settingsNavigationRequest) {
-        if (state.settingsNavigationRequest > 0) selectedTab = 1
-    }
-
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             // Miuix Scaffold 默认把底部 systemBars 也传给内容，
@@ -66,7 +61,7 @@ fun MainScreen(
             topBar = {
                 when (selectedTab) {
                     0 -> TopAppBar(
-                        title = "kkwd",
+                        title = "进程 · ${state.processes.size}",
                         largeTitle = "进程",
                         actions = {
                             IconButton(onClick = viewModel::refreshNow) {
@@ -80,8 +75,9 @@ fun MainScreen(
                     )
 
                     else -> TopAppBar(
-                        title = "kkwd",
+                        title = "设置",
                         largeTitle = "设置",
+                        scrollBehavior = processScroll,
                     )
                 }
             },
