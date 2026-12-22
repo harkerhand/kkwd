@@ -33,7 +33,7 @@ class ClientTest {
             object : ConnectionManager.Session {
                 override fun close() {}
                 override fun request(command: Request): Response = when (command) {
-                    Request.ServerInfo -> Response.ServerInfo(ServerInfo("pc", null, null, null, "", null, 1, 1000, 0))
+                    Request.ServerInfo -> Response.ServerInfo(ServerInfo("pc", null, null, null, "", null, 1, 1000, 0, "", emptyList()))
                     is Request.Stop -> {
                         actions.incrementAndGet()
                         error("disconnected")
@@ -72,7 +72,7 @@ class ClientTest {
 
                 override fun request(command: Request): Response {
                     if (command == Request.ServerInfo) {
-                        return Response.ServerInfo(ServerInfo(server, null, null, null, "", null, 1, 1000, 0))
+                        return Response.ServerInfo(ServerInfo(server, null, null, null, "", null, 1, 1000, 0, "", emptyList()))
                     }
                     if (server == "old") {
                         started.complete(Unit)

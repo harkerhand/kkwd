@@ -141,5 +141,7 @@ fn sample_server_info() -> ServerInfo {
         logical_cores: 16,
         interval_ms: 1000,
         started_at_ms: 1_699_000_000_000,
+        memory_description: "DDR5 6000 MT/s 16 GB × 2".to_owned(),
+        gpu_models: vec!["Test GPU".to_owned()],
     }
 }

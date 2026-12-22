@@ -150,6 +150,8 @@ pub struct ServerInfo {
     pub interval_ms: u64,
     /// 服务启动时间（Unix 毫秒）。
     pub started_at_ms: u64,
+    pub memory_description: String,
+    pub gpu_models: Vec<String>,
 }
 
 /// 单块 GPU 的实时信息。

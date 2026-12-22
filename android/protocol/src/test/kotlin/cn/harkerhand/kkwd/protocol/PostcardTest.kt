@@ -33,13 +33,15 @@ class PostcardTest {
     @Test
     fun `解析 ServerInfo 响应`() {
         val hex = "0001074b4b57442d5043010757696e646f7773010a57696e646f7773203131000f" +
-            "546573742043505520e6b58be8af95010810e80780bcaaa2b931"
+            "546573742043505520e6b58be8af95010810e80780bcaaa2b9310533322047420103475055"
         val info = (decodeResponse(hex.hexToBytes()) as Response.ServerInfo).info
 
         assertEquals("KKWD-PC", info.hostname)
         assertEquals("Windows", info.osName)
         assertEquals("Windows 11", info.osVersion)
         assertNull(info.kernelVersion)
+        assertEquals("32 GB", info.memoryDescription)
+        assertEquals(listOf("GPU"), info.gpuModels)
         assertEquals("Test CPU 测试", info.cpuBrand)
         assertEquals(8, info.physicalCores)
         assertEquals(16, info.logicalCores)

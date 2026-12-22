@@ -103,6 +103,16 @@ impl Collector {
             logical_cores: self.sys.cpus().len(),
             interval_ms: MIN_SAMPLE_INTERVAL_MS,
             started_at_ms,
+            memory_description: crate::memory::description(self.sys.total_memory()),
+            gpu_models: self
+                .gpus
+                .iter()
+                .flat_map(|gpus| gpus.iter())
+                .filter_map(|gpu| gpu.model().or_else(|| gpu.vendor()))
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect(),
         }
     }
 

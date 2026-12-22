@@ -44,6 +44,8 @@ data class ServerInfo(
     val logicalCores: Int,
     val intervalMs: Long,
     val startedAtMs: Long,
+    val memoryDescription: String,
+    val gpuModels: List<String>,
 )
 
 /** 单块 GPU 的实时信息。 */

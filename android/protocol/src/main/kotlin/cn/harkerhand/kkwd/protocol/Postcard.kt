@@ -313,6 +313,8 @@ private fun PostcardReader.readServerInfo(): ServerInfo = ServerInfo(
     logicalCores = readUSize(),
     intervalMs = readU64(),
     startedAtMs = readU64(),
+    memoryDescription = readString(),
+    gpuModels = readList { readString() },
 )
 
 private fun PostcardReader.readSystemResponse(): SystemResponse = SystemResponse(
