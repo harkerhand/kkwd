@@ -341,8 +341,6 @@ private fun PostcardReader.readSystemStats(): SystemStats = SystemStats(
             model = readString(),
             mac = readString(),
             ip = readOptionString(),
-            received = readU64(),
-            sent = readU64(),
             downloadBps = readOptionU64(),
             uploadBps = readOptionU64(),
         )

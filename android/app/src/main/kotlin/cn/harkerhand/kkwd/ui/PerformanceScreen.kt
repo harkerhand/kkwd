@@ -149,9 +149,8 @@ private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
             onClickLabel = if (expanded) "收起网卡地址" else "查看网卡地址",
         ) { expanded = !expanded }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("网络", style = MiuixTheme.textStyles.title3)
-                Spacer(Modifier.width(12.dp))
-                Text(network.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(network.name, Modifier.weight(1f).padding(end = 12.dp),
+                    style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (expanded) "收起" else "地址", color = download, style = MiuixTheme.textStyles.footnote2)
             }
             if (network.model.isNotBlank() && network.model != network.name) {
@@ -175,10 +174,6 @@ private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
             secondary = history.map { (it.uploadBps ?: 0L) * 100f / scale },
             secondaryColor = upload,
         )
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("已接收 " + formatBytes(network.received), Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2)
-            Text("已发送 " + formatBytes(network.sent), Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2)
-        }
     }
 }
 

@@ -83,8 +83,6 @@ impl Traffic {
                 model,
                 mac,
                 ip,
-                received,
-                sent,
                 download_bps: old.as_ref().and_then(|b| rate(received, b.received)),
                 upload_bps: old.as_ref().and_then(|b| rate(sent, b.sent)),
             });

@@ -81,8 +81,6 @@ data class NetworkInfo(
     val model: String,
     val mac: String,
     val ip: String?,
-    val received: Long,
-    val sent: Long,
     val downloadBps: Long?,
     val uploadBps: Long?,
 )
