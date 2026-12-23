@@ -119,15 +119,26 @@ impl Cpu {
             _ => return None,
         };
         let dir = PathBuf::from(std::env::var_os("ProgramFiles")?).join("PawnIO");
-        let name = if amd {
-            "AMDFamily17.bin"
+        let (name, bundled): (&str, &[u8]) = if amd {
+            (
+                "AMDFamily17.bin",
+                include_bytes!("../vendor/pawnio/AMDFamily17.bin"),
+            )
         } else {
-            "IntelMSR.bin"
+            (
+                "IntelMSR.bin",
+                include_bytes!("../vendor/pawnio/IntelMSR.bin"),
+            )
         };
-        let blob = std::fs::read(dir.join("modules").join(name))
+        let path = dir.join("PawnIOLib.dll");
+        let lib = Library::open(&path).or_else(|| {
+            log::info!("未能加载 {}，CPU 温度和功耗不可用", path.display());
+            None
+        })?;
+        let installed = std::fs::read(dir.join("modules").join(name))
             .or_else(|_| std::fs::read(dir.join(name)))
-            .ok()?;
-        let lib = Library::open(&dir.join("PawnIOLib.dll"))?;
+            .ok();
+        let blob = installed.as_deref().unwrap_or(bundled);
         unsafe {
             let open: unsafe extern "system" fn(*mut Handle) -> i32 = lib.symbol(c"pawnio_open")?;
             let load: unsafe extern "system" fn(Handle, *const u8, usize) -> i32 =
@@ -135,7 +146,9 @@ impl Cpu {
             let execute = lib.symbol(c"pawnio_execute")?;
             let close = lib.symbol(c"pawnio_close")?;
             let mut handle = std::ptr::null_mut();
-            if open(&mut handle) < 0 {
+            let result = open(&mut handle);
+            if result < 0 {
+                log::warn!("无法打开 PawnIO 驱动，HRESULT={result:#010x}");
                 return None;
             }
             let mut cpu = Self {
@@ -147,12 +160,20 @@ impl Cpu {
                 joules: None,
                 previous: None,
             };
-            if load(handle, blob.as_ptr(), blob.len()) < 0 {
+            let result = load(handle, blob.as_ptr(), blob.len());
+            if result < 0 {
+                log::warn!("PawnIO 加载 {name} 失败，HRESULT={result:#010x}");
                 return None;
             }
             cpu.joules = cpu
                 .msr(if amd { 0xc0010299 } else { 0x606 })
                 .map(|unit| 2f64.powi(-(((unit >> 8) & 31) as i32)));
+            if cpu.joules.is_none() || cpu.energy().is_none() {
+                log::warn!("PawnIO {name} 无法读取 CPU 封装能量计数器或能量单位");
+            }
+            if cpu.temperature().is_none() {
+                log::warn!("PawnIO {name} 未读到有效 CPU 温度");
+            }
             Some(cpu)
         }
     }

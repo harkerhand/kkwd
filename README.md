@@ -20,15 +20,16 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 
 进程列表和整机指标共用同一份快照。手机保留本次连接最近 60 次采样，折线图按采样顺序排列。关闭自动刷新后可下拉刷新。协议已变更，电脑和手机需要同时更新。
 
-- 基础监控无需额外安装。点击 CPU 卡片的「展开」查看每个逻辑处理器的占用率和 Windows 报告的频率。平均频率只统计非零读数。
+- 基础监控无需额外安装。CPU 卡片中每格显示一个逻辑处理器的占用率和 Windows 报告的频率。
 - Windows x64 上，NVIDIA 驱动提供的 NVML 可补充整卡显存、核心频率、温度和功耗。按 PCI 地址匹配显卡。其他显卡保留系统提供的使用率。
 - CPU 温度和封装功耗可选。Intel 读取封装温度，AMD Zen 读取 Tctl 控制温度。功耗取两次封装能量读数的差值除以间隔。缺少权限、驱动或硬件不支持时隐藏相应读数。
 
 ### 启用 CPU 温度和功耗（Windows x64）
 
 1. 安装 [PawnIO 官方签名版](https://pawnio.eu/)，使用默认安装目录。
-2. 下载 [PawnIO.Modules 官方签名模块](https://github.com/namazso/PawnIO.Modules/releases)，将 Intel 的 `IntelMSR.bin` 或 AMD Zen 的 `AMDFamily17.bin` 放入 `%ProgramFiles%\PawnIO\modules\`。
-3. 重启 kkwd 服务。启动日志中 `PawnIO=true` 表示模块已加载，`NVML=true` 表示显卡监控库已初始化。具体读数取决于硬件支持。
+2. 重启 kkwd 服务。启动日志中 `PawnIO=true` 表示模块已加载，`NVML=true` 表示显卡监控库已初始化。具体读数取决于硬件支持。
+
+服务端已内置 [PawnIO.Modules 0.2.12](server/vendor/pawnio/) 的 IntelMSR 和 AMDFamily17 签名模块，无需单独下载。手动放入 `%ProgramFiles%\PawnIO\modules` 的同名模块优先加载。
 
 ## 快速开始
 

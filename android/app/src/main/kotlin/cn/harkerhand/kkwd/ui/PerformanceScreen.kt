@@ -1,14 +1,12 @@
 package cn.harkerhand.kkwd.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,8 +22,6 @@ import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
-import cn.harkerhand.kkwd.matchesFavorite
-import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.SystemStats
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -42,17 +38,10 @@ internal fun PerformanceScreen(
     bottom: Dp,
     scroll: ScrollBehavior,
     list: LazyListState,
-    open: (ProcessInfo) -> Unit,
 ) {
     val connected = state.connection == ConnectionState.Connected
     val stats = state.samples.lastOrNull()?.system
     val padding = PaddingValues(top = top + 6.dp, bottom = bottom)
-    val favorites = remember(state.snapshot, state.processFilter.showHidden, state.settings.favorites) {
-        state.snapshot.filter {
-            (state.processFilter.showHidden || it.creationTime != 0L) && it.matchesFavorite(state.settings.favorites)
-        }.sortedBy { it.pid }
-    }
-    var expanded by rememberSaveable(state.currentServer?.token) { mutableStateOf(false) }
     PullToRefresh(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refreshNow,
@@ -83,19 +72,8 @@ internal fun PerformanceScreen(
                 item("cpu") {
                     val color = MiuixTheme.colorScheme.primary
                     MetricCard("CPU", state.serverInfo?.cpuBrand, stats.cpuUsage, color) {
-                        val clocks = stats.perCoreMhz.filter { it > 0 }
-                        SensorLine(
-                            if (clocks.isEmpty()) null else "平均 %.2f GHz".us(clocks.average() / 1000),
-                            stats.cpuTemperatureC, stats.cpuPowerW,
-                        )
-                        Trend(state.samples.map { it.system.cpuUsage }, color)
-                        if (stats.perCoreUsage.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(top = 12.dp)) {
-                                Text("${stats.perCoreUsage.size} 个逻辑处理器", Modifier.weight(1f))
-                                Text(if (expanded) "收起" else "展开", color = color)
-                            }
-                            AnimatedVisibility(expanded) { CoreGrid(stats, color) }
-                        }
+                        SensorLine(null, stats.cpuTemperatureC, stats.cpuPowerW)
+                        CoreGrid(stats, color)
                     }
                 }
                 stats.gpus.forEachIndexed { index, gpu ->
@@ -120,18 +98,6 @@ internal fun PerformanceScreen(
                             Capacity("已用", stats.memoryUsed, stats.memoryTotal, color)
                         }
                     }
-                }
-                item {
-                    Text("收藏进程", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                        style = MiuixTheme.textStyles.headline1)
-                }
-                if (favorites.isEmpty()) {
-                    item { KkwdCard { Text("暂无运行中的收藏进程", color = MiuixTheme.colorScheme.onSurfaceVariantSummary) } }
-                }
-                items(favorites, key = { "${it.pid}-${it.creationTime}" }) { process ->
-                    ProcessCard(process, state.settings.showExeSuffix, true,
-                        onClick = { if (connected) open(process) },
-                        onLongPress = { viewModel.toggleFavorite(process) })
                 }
             }
         }
@@ -178,19 +144,28 @@ private fun Capacity(label: String, used: Long?, total: Long?, color: Color) {
 
 @Composable
 private fun CoreGrid(stats: SystemStats, color: Color) {
-    Column {
-        stats.perCoreUsage.indices.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                pair.forEach { i ->
-                    Column(Modifier.weight(1f)) {
-                        val load = stats.perCoreUsage[i]
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        val columns = ((maxWidth + 6.dp) / 82.dp).toInt().coerceIn(1, 8)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            stats.perCoreUsage.indices.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { i ->
+                        val load = stats.perCoreUsage[i].coerceIn(0f, 100f)
                         val mhz = stats.perCoreMhz.getOrNull(i)?.takeIf { it > 0 }
-                        Text("#$i   " + formatPercent(load) + (mhz?.let { "   $it MHz" } ?: ""),
-                            style = MiuixTheme.textStyles.footnote2)
-                        MetricBar(load / 100f, color, Modifier.padding(top = 4.dp), height = 4.dp)
+                        Column(
+                            Modifier.weight(1f)
+                                .background(color.copy(alpha = 0.06f + load * 0.0025f), RoundedCornerShape(12.dp))
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("#$i", style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text("%.0f%%".us(load), style = MiuixTheme.textStyles.headline1)
+                            Text(mhz?.let { "$it MHz" } ?: "—", style = MiuixTheme.textStyles.footnote2)
+                        }
                     }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
