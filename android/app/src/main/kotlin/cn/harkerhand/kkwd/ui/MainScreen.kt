@@ -13,7 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.NotesFill
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -167,8 +167,8 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
         GlassNavigationBar(
             items = remember {
                 listOf(
-                    GlassNavigationItem(MiuixIcons.Symbol.ListView.toImageVector(), "进程"),
-                    GlassNavigationItem(MiuixIcons.Symbol.Notes.toImageVector(), "详情"),
+                    GlassNavigationItem(MiuixIcons.Symbol.ListView.run { toImageVector(weight = maxWeight) }, "进程"),
+                    GlassNavigationItem(MiuixIcons.Symbol.NotesFill.toImageVector(), "详情"),
                     GlassNavigationItem(MiuixIcons.Symbol.AppSettings.toImageVector(), "设置"),
                 )
             },

@@ -1,18 +1,18 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 简洁的连接标志：两个节点与一条连线。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M38,49 h32 a5,5 0 0 1 0,10 h-32 a5,5 0 0 1 0,-10 z" />
+        android:fillColor="#FCFDFF"
+        android:pathData="M54,24a30,30 0,1 1,0,60a30,30 0,1 1,0,-60Z" />
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M38,36 a13,13 0 1 0 0,26 a13,13 0 1 0 0,-26 z M38,45 a4,4 0 1 1 0,8 a4,4 0 1 1 0,-8 z" />
+        android:fillColor="#58B8FF"
+        android:pathData="M54,32.5a21.5,21.5 0,1 1,0,43a21.5,21.5 0,1 1,0,-43Z" />
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M70,36 a13,13 0 1 0 0,26 a13,13 0 1 0 0,-26 z M70,45 a4,4 0 1 1 0,8 a4,4 0 1 1 0,-8 z" />
+        android:fillColor="#061636"
+        android:pathData="M54,37a17,17 0,1 1,0,34a17,17 0,1 1,0,-34Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62.5,58.5a7,7 0,1 1,0,14a7,7 0,1 1,0,-14Z" />
 </vector>
