@@ -25,6 +25,8 @@ const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(MIN_SAMPLE_INTERVAL_
 
 pub struct Collector {
     sys: System,
+    #[cfg(windows)]
+    frequencies: Option<crate::frequency::Frequencies>,
     gpus: Option<Gpus>,
     users: Option<Users>,
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -41,6 +43,8 @@ impl Collector {
 
         let mut collector = Self {
             sys,
+            #[cfg(windows)]
+            frequencies: None,
             gpus,
             users,
             #[cfg(all(windows, target_arch = "x86_64"))]
@@ -48,14 +52,25 @@ impl Collector {
             seq: 0,
         };
         collector.refresh();
+        #[cfg(windows)]
+        {
+            collector.frequencies = crate::frequency::Frequencies::open(collector.sys.cpus().len());
+            if let Some(freq) = collector.frequencies.as_mut() {
+                freq.prime();
+            } else {
+                log::warn!("无法初始化 Windows CPU 性能计数器，隐藏频率");
+            }
+        }
         #[cfg(all(windows, target_arch = "x86_64"))]
         collector.sensors.prime();
         Ok(collector)
     }
 
     fn refresh(&mut self) {
-        self.sys
-            .refresh_cpu_specifics(CpuRefreshKind::nothing().with_usage().with_frequency());
+        let cpu = CpuRefreshKind::nothing().with_usage();
+        #[cfg(not(windows))]
+        let cpu = cpu.with_frequency();
+        self.sys.refresh_cpu_specifics(cpu);
         self.sys
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram().with_swap());
         self.sys.refresh_processes_specifics(
@@ -77,6 +92,10 @@ impl Collector {
     pub(crate) fn prime(&mut self) {
         #[cfg(all(windows, target_arch = "x86_64"))]
         self.sensors.prime();
+        #[cfg(windows)]
+        if let Some(freq) = self.frequencies.as_mut() {
+            freq.prime();
+        }
         self.refresh();
     }
 
@@ -128,9 +147,16 @@ impl Collector {
         }
     }
 
-    fn system_stats(&self) -> SystemStats {
+    fn system_stats(&mut self) -> SystemStats {
         SystemStats {
             cpu_usage: self.sys.global_cpu_usage(),
+            #[cfg(windows)]
+            per_core_mhz: self
+                .frequencies
+                .as_mut()
+                .map(|freq| freq.sample())
+                .unwrap_or_default(),
+            #[cfg(not(windows))]
             per_core_mhz: self.sys.cpus().iter().map(|cpu| cpu.frequency()).collect(),
             cpu_temperature_c: None,
             cpu_power_w: None,

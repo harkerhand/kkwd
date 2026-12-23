@@ -11,6 +11,8 @@
 //! - `kkwd run`     前台运行（调试用）
 
 mod collector;
+#[cfg(windows)]
+mod frequency;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod sensors;
 mod config;
