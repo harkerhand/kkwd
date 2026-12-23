@@ -29,6 +29,7 @@ enum class ConnectionState {
 
 data class ProcessFilter(
     val search: String = "",
+    val showHidden: Boolean = false,
     val sort: SortKey = SortKey.Cpu,
     val order: SortOrder = SortOrder.Desc,
 )
@@ -134,15 +135,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setAutoRefresh(enabled: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.update { it.copy(autoRefresh = enabled) }
-        }
-    }
-
     fun setRefreshInterval(intervalMs: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.update { it.copy(refreshIntervalMs = intervalMs.coerceIn(500L, 10_000L)) }
+            repository.update {
+                it.copy(autoRefresh = intervalMs > 0, refreshIntervalMs = intervalMs.takeIf { ms -> ms > 0 } ?: it.refreshIntervalMs)
+            }
         }
     }
 
@@ -190,7 +187,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(processFilter = next, processListResetToken = it.processListResetToken + 1).withSnapshot()
     }
 
-    fun updateSearch(text: String) = filter(_uiState.value.processFilter.copy(search = text))
+    fun setShowExeSuffix(show: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.update { it.copy(showExeSuffix = show) }
+        }
+    }
+
+    fun setShowHidden(show: Boolean) = filter(_uiState.value.processFilter.copy(showHidden = show))
 
     fun setSort(sort: SortKey) {
         val filter = _uiState.value.processFilter

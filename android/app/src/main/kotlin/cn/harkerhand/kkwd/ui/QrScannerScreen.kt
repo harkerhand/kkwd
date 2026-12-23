@@ -104,9 +104,10 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Scan
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ScanSuccessColor = Color(0xFF34C759)
@@ -210,7 +211,7 @@ private fun ScannerView(
                 title = "扫描配对二维码",
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
+                        Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
                     }
                 },
             )
@@ -270,7 +271,7 @@ private fun CameraPermissionContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Scan,
+                    imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(44.dp),
                     tint = MiuixTheme.colorScheme.primary,
@@ -660,7 +661,7 @@ private fun CandidateChooser(
                 title = "选择服务器地址",
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(MiuixIcons.Back, contentDescription = "关闭")
+                        Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "关闭")
                     }
                 },
                 actions = {
@@ -704,7 +705,7 @@ private fun CandidateChooser(
                         colors = ButtonDefaults.buttonColors(),
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Refresh,
+                            imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )

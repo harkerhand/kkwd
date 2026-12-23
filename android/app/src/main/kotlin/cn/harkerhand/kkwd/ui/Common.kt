@@ -49,9 +49,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -172,7 +173,7 @@ fun SettingsRow(
                 endActions()
             } else if (onClick != null) {
                 Icon(
-                    imageVector = MiuixIcons.ChevronForward,
+                    imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -218,7 +219,8 @@ fun <T> OptionDialog(
         show = show,
         title = title,
         onDismissRequest = onDismiss,
-        largeScreen = true,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
             options.forEachIndexed { index, option ->
@@ -232,7 +234,7 @@ fun <T> OptionDialog(
                     endActions = {
                         if (option.value == selected) {
                             Icon(
-                                imageVector = MiuixIcons.Ok,
+                                imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                                 contentDescription = "已选择",
                                 modifier = Modifier.size(20.dp),
                                 tint = MiuixTheme.colorScheme.primary,
@@ -265,7 +267,8 @@ fun ConfirmDialog(
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
-        largeScreen = true,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -318,7 +321,8 @@ fun FavoritesDialog(
         show = show,
         title = "进程收藏",
         onDismissRequest = onDismiss,
-        largeScreen = true,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -374,7 +378,7 @@ fun FavoritesDialog(
                             )
                             IconButton(onClick = { onRemove(favorite) }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Delete,
+                                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                                     contentDescription = "删除",
                                     modifier = Modifier.size(18.dp),
                                     tint = MiuixTheme.colorScheme.error,

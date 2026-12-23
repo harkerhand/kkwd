@@ -35,6 +35,7 @@ internal fun MainUiState.withSnapshot(source: List<ProcessInfo> = snapshot): Mai
     }
     val order = if (filter.order == SortOrder.Desc) byMetric.reversed() else byMetric
     val (pinned, others) = source.filter {
+        if (!filter.showHidden && it.creationTime == 0L) return@filter false
         needle.isEmpty() || it.name.contains(needle, true) ||
             it.exe?.contains(needle, true) == true || it.user?.contains(needle, true) == true
     }.partition { it.matchesFavorite(settings.favorites) }

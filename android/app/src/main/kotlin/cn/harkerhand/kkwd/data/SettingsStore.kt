@@ -42,6 +42,7 @@ data class AppSettings(
     val refreshIntervalMs: Long = 1000,
     /** 收藏的可执行文件名关键词，包含匹配并置顶。 */
     val favorites: List<String> = emptyList(),
+    val showExeSuffix: Boolean = false,
 ) {
     val selectedServer: StoredServer?
         get() = servers.firstOrNull { it.token == selectedToken }
@@ -87,6 +88,7 @@ class SettingsRepository(private val context: Context) {
             .put("autoRefresh", settings.autoRefresh)
             .put("refreshIntervalMs", settings.refreshIntervalMs)
             .put("favorites", favorites)
+            .put("showExeSuffix", settings.showExeSuffix)
             .toString()
     }
 
@@ -134,6 +136,7 @@ class SettingsRepository(private val context: Context) {
             refreshIntervalMs = root.optLong("refreshIntervalMs", 1000)
                 .coerceIn(500L, 10_000L),
             favorites = favorites,
+            showExeSuffix = root.optBoolean("showExeSuffix", false),
         )
     }.getOrElse { AppSettings() }
 }

@@ -2,21 +2,39 @@
 
 package cn.harkerhand.kkwd.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Checkbox
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.graphicsLayer
+import cn.harkerhand.kkwd.data.StoredServer
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.blur.Backdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,251 +43,225 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
-import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Computer
+import top.yukonga.miuix.kmp.icon.symbol.Processor
+import top.yukonga.miuix.kmp.icon.symbol.Ram
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.basic.IconButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private val SuccessColor = Color(0xFF34C759)
-private val WarningColor = Color(0xFFFF9F0A)
 
 @Composable
 fun SettingsScreen(
     state: MainUiState,
     viewModel: MainViewModel,
+    topClearance: Dp,
+    bottomClearance: Dp,
+    scrollBehavior: ScrollBehavior,
+    scrollState: ScrollState,
+    backdrop: Backdrop?,
+    onServers: () -> Unit,
 ) {
-    var showServerDialog by remember { mutableStateOf(false) }
-    var showRemoveConfirm by remember { mutableStateOf(false) }
-    var showIntervalDialog by remember { mutableStateOf(false) }
-    var showAddressDialog by remember { mutableStateOf(false) }
-
-    val server = state.currentServer
-
-    // 条目不多，固定布局，不提供滚动。
+    val intervals = listOf(0L, 1000L, 2000L, 3000L, 5000L, 10000L)
+    val current = if (state.settings.autoRefresh) state.settings.refreshIntervalMs else 0L
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 120.dp),
+        Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)
+            .verticalScroll(scrollState).padding(top = topClearance + 12.dp, bottom = bottomClearance)
+            .padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        DeviceCard(state = state, onReconnect = viewModel::reconnect)
-
-        KkwdCard(
-            modifier = Modifier.padding(top = 16.dp),
-            insideMargin = PaddingValues(0.dp),
-        ) {
-            SettingsRow(
-                title = server?.label ?: "未配置服务器",
-                startIcon = MiuixIcons.ScreenCapture,
-                onClick = if (state.settings.servers.size > 1) {
-                    { showServerDialog = true }
-                } else {
-                    null
-                },
+        DeviceCard(state, viewModel::reconnect, onServers)
+        Card(Modifier.fillMaxWidth()) {
+            GlassDropdownPreference(
+                title = "自动刷新",
+                items = intervals.map { if (it == 0L) "关" else "${it / 1000} 秒" },
+                selectedIndex = intervals.indexOf(current).coerceAtLeast(0),
+                onSelectedIndexChange = { viewModel.setRefreshInterval(intervals[it]) },
+                backdrop = backdrop,
             )
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            SettingsRow(
-                title = "修改服务器地址",
-                startIcon = MiuixIcons.Edit,
-                onClick = if (server != null) {
-                    { showAddressDialog = true }
-                } else {
-                    null
-                },
-            )
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            SettingsRow(
-                title = "添加服务器",
-                startIcon = MiuixIcons.Add,
-                onClick = { viewModel.openScanner() },
-            )
-            if (server != null) {
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
-                    title = "移除当前服务器",
-                    startIcon = MiuixIcons.Delete,
-                    onClick = { showRemoveConfirm = true },
-                )
+            if (state.connection != ConnectionState.Connected) {
+                SettingsRow(title = "服务器列表", onClick = onServers)
             }
         }
-
-        KkwdCard(
-            modifier = Modifier.padding(top = 16.dp),
-            insideMargin = PaddingValues(0.dp),
-        ) {
-            SwitchRow(
-                title = "自动刷新",
-                checked = state.settings.autoRefresh,
-                onCheckedChange = viewModel::setAutoRefresh,
-            )
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            SettingsRow(
-                title = "刷新间隔",
-                trailingText = "${state.settings.refreshIntervalMs / 1000} 秒",
-                startIcon = MiuixIcons.Timer,
-                onClick = { showIntervalDialog = true },
-            )
-        }
     }
-
-    if (state.settings.servers.size > 1) {
-        OptionDialog(
-            show = showServerDialog,
-            title = "切换服务器",
-            options = state.settings.servers.map { stored ->
-                DialogOption(
-                    value = stored,
-                    title = stored.label,
-                    summary = if (stored.token == server?.token) "当前服务器" else null,
-                )
-            },
-            selected = server,
-            onSelect = { viewModel.selectServer(it.token) },
-            onDismiss = { showServerDialog = false },
-        )
-    }
-
-    OptionDialog(
-        show = showIntervalDialog,
-        title = "刷新间隔",
-        options = listOf(1000L, 2000L, 3000L, 5000L, 10_000L).map { interval ->
-            DialogOption(
-                value = interval,
-                title = "${interval / 1000} 秒",
-            )
-        },
-        selected = state.settings.refreshIntervalMs,
-        onSelect = viewModel::setRefreshInterval,
-        onDismiss = { showIntervalDialog = false },
-    )
-
-    if (server != null) {
-        AddressEditDialog(
-            show = showAddressDialog,
-            initialHost = server.host,
-            initialPort = server.port,
-            onDismiss = { showAddressDialog = false },
-            onSave = { host, port ->
-                viewModel.updateServerAddress(server, host, port)
-            },
-        )
-    }
-
-    ConfirmDialog(
-        show = showRemoveConfirm && server != null,
-        title = "移除服务器",
-        summary = "确定要移除 ${server?.label.orEmpty()} 吗？",
-        confirmText = "移除",
-        destructive = true,
-        onConfirm = { server?.let(viewModel::removeServer) },
-        onDismiss = { showRemoveConfirm = false },
-    )
 }
 
 @Composable
-private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit) {
-    // 卡片总高度固定；正常状态紧凑显示设备信息，异常状态占满同一区域显示刷新操作。
-    KkwdCard(
-        modifier = Modifier
-            .padding(top = 8.dp)
-            .height(88.dp),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state.connection == ConnectionState.Connected) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.ScreenCapture,
-                            contentDescription = null,
-                            modifier = Modifier.size(26.dp),
-                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = state.serverInfo?.hostname
-                                ?.takeIf { it.isNotBlank() }
-                                ?: "Windows 电脑",
-                            style = MiuixTheme.textStyles.title3,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = listOfNotNull(
-                                state.serverInfo?.osName,
-                                state.serverInfo?.osVersion,
-                            ).joinToString(" ")
-                                .ifBlank { state.currentServer?.label ?: "等待连接" },
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    StatusPill(
-                        text = "已连接",
-                        contentColor = SuccessColor,
-                        containerColor = SuccessColor.copy(alpha = 0.12f),
+internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: () -> Unit) {
+    var editing by remember { mutableStateOf<StoredServer?>(null) }
+    var removing by remember { mutableStateOf<StoredServer?>(null) }
+    BackHandler(!state.showScanner && editing == null && removing == null, onBack)
+    Scaffold(topBar = {
+        SmallTopAppBar(
+            title = "服务器列表",
+            navigationIcon = { BackButton(onBack) },
+            actions = {
+                IconButton(onClick = viewModel::openScanner) {
+                    Icon(MiuixIcons.Symbol.Add.toImageVector(), "添加服务器", Modifier.size(28.dp))
+                }
+            },
+        )
+    }) { padding ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)
+            .padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            state.settings.servers.forEach { server ->
+                Card(Modifier.fillMaxWidth()) {
+                    val selected = server.token == state.currentServer?.token
+                    val select = { viewModel.selectServer(server.token) }
+                    BasicComponent(
+                        title = server.label,
+                        startAction = {
+                            Checkbox(
+                                state = if (selected) ToggleableState.On else ToggleableState.Off,
+                                onClick = select,
+                                modifier = Modifier.padding(end = 12.dp),
+                            )
+                        },
+                        onClick = select,
+                        endActions = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { editing = server }) {
+                                    Icon(MiuixIcons.Symbol.Edit.toImageVector(), "编辑地址", Modifier.size(22.dp))
+                                }
+                                IconButton(onClick = { removing = server }) {
+                                    Icon(MiuixIcons.Symbol.Delete.toImageVector(), "删除服务器", Modifier.size(22.dp),
+                                        tint = MiuixTheme.colorScheme.error)
+                                }
+                            }
+                        },
                     )
                 }
+            }
+        }
+        AddressEditDialog(
+            show = editing != null,
+            initialHost = editing?.host.orEmpty(),
+            initialPort = editing?.port ?: 0,
+            onDismiss = { editing = null },
+            onSave = { host, port -> editing?.let { viewModel.updateServerAddress(it, host, port) } },
+        )
+        ConfirmDialog(
+            show = removing != null,
+            title = "删除服务器",
+            summary = "确定删除 ${removing?.label.orEmpty()} 吗？",
+            confirmText = "删除",
+            destructive = true,
+            onConfirm = { removing?.let(viewModel::removeServer) },
+            onDismiss = { removing = null },
+        )
+    }
+}
+
+@Composable
+private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit, onServers: () -> Unit) {
+    var spinning by remember { mutableStateOf(false) }
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(spinning) {
+        if (spinning) {
+            rotation.snapTo(0f)
+            rotation.animateTo(360f, tween(800, easing = LinearEasing))
+            spinning = false
+        }
+    }
+    val info = state.serverInfo
+    val connected = state.connection == ConnectionState.Connected && !spinning
+    val color = when {
+        !connected -> MiuixTheme.colorScheme.surfaceContainer
+        isSystemInDarkTheme() -> Color(0xFF1A3825)
+        else -> Color(0xFFDFFAE4)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().height(112.dp),
+        pressFeedbackType = PressFeedbackType.Tilt,
+        showIndication = true,
+        colors = CardDefaults.defaultColors(color = color, contentColor = MiuixTheme.colorScheme.onSurface),
+        onClick = {
+            if (connected) onServers() else if (!spinning) {
+                spinning = true
+                onReconnect()
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            if (connected) {
+                Canvas(Modifier.align(Alignment.BottomEnd).offset(27.dp, 31.dp).size(110.dp)) {
+                    val green = Color(0xFF36D167)
+                    val w = size.width
+                    drawCircle(green, w * .38f, style = Stroke(w * .075f))
+                    val joint = Offset(w * .45f, w * .61f)
+                    drawLine(green, Offset(w * .34f, w * .5f), joint, w * .075f, StrokeCap.Round)
+                    drawLine(green, joint, Offset(w * .68f, w * .38f), w * .075f, StrokeCap.Round)
+                }
+                Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 76.dp, top = 14.dp, bottom = 10.dp)) {
+                    Text("已连接", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(state.currentServer?.label.orEmpty(), fontSize = 15.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    val system = listOfNotNull(info?.hostname, info?.osVersion ?: info?.osName)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(system.ifBlank { "Windows 电脑" }, Modifier.basicMarquee(),
+                        fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = state.currentServer?.label.orEmpty(),
-                            style = MiuixTheme.textStyles.title3,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (state.connection == ConnectionState.Connecting) "正在连接…"
-                                else state.connectionError ?: "连接中断，正在重试",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = WarningColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MiuixIcons.Symbol.Refresh.toImageVector(), null, Modifier.size(24.dp).graphicsLayer { rotationZ = rotation.value })
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = onReconnect, colors = ButtonDefaults.buttonColors()) {
-                        Icon(MiuixIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("刷新")
-                    }
+                    Text("刷新连接", style = MiuixTheme.textStyles.title3)
                 }
             }
+        }
+    }
+    if (info != null) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                PcParameter(MiuixIcons.Symbol.Processor.toImageVector(), "处理器", info.cpuBrand)
+                PcParameter(MiuixIcons.Symbol.Ram.toImageVector(), "内存", info.memoryDescription)
+                PcParameter(MiuixIcons.Symbol.Computer.toImageVector(), "GPU", info.gpuModels.joinToString("\n"))
+                PcParameter(MiuixIcons.Symbol.Timer.toImageVector(), "服务启动时间", formatTimestamp(info.startedAtMs))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PcParameter(icon: ImageVector, title: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.padding(end = 12.dp).size(24.dp), tint = MiuixTheme.colorScheme.onSurface)
+        Column {
+            Text(title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Medium)
+            Text(value.ifBlank { "—" }, Modifier.padding(top = 2.dp), style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
 }
@@ -298,7 +290,8 @@ private fun AddressEditDialog(
         show = show,
         title = "修改服务器地址",
         onDismissRequest = onDismiss,
-        largeScreen = true,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
             TextField(

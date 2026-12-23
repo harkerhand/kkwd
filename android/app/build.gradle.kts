@@ -111,8 +111,8 @@ android {
         applicationId = "cn.harkerhand.kkwd"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 10
+        versionName = "0.3.7"
 
         ndk {
             abiFilters += supportedAbis
@@ -194,5 +194,7 @@ dependencies {
     implementation(libs.zxing.core)
 
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.blur)
+    implementation(libs.miuix.glass)
     implementation(libs.miuix.icons)
 }

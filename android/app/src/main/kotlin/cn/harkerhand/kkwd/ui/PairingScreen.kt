@@ -30,8 +30,9 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Scan
-import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -62,7 +63,7 @@ fun PairingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.ScreenCapture,
+                            imageVector = MiuixIcons.Symbol.ScreenCapture.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(40.dp),
                             tint = MiuixTheme.colorScheme.onPrimaryContainer,
@@ -97,7 +98,7 @@ fun PairingScreen(
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Scan,
+                            imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                         )
