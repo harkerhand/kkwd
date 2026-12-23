@@ -280,6 +280,12 @@ internal fun encodeRequest(request: Request): ByteArray = PostcardWriter().apply
             request.request.targets.forEach { writeTarget(it) }
         }
         Request.Ping -> writeU32(6)
+        is Request.Icons -> {
+            require(request.targets.size in 1..8)
+            writeU32(7)
+            writeUSize(request.targets.size)
+            request.targets.forEach { writeTarget(it) }
+        }
     }
 }.toByteArray()
 
@@ -297,6 +303,15 @@ internal fun decodeResponse(bytes: ByteArray): Response {
         4L -> Response.Batch(BatchResponse(reader.readList { readActionResult() }))
         5L -> Response.Pong
         6L -> Response.Error(reader.readString())
+        7L -> {
+            val count = reader.readUSize()
+            if (count !in 1..8) throw KkwdProtocolException("图标数量异常")
+            Response.Icons(List(count) {
+                val length = reader.readUSize()
+                if (length > 32768) throw KkwdProtocolException("图标过大")
+                reader.readBytes(length)
+            })
+        }
         else -> throw KkwdProtocolException("未知的响应类型: $variant")
     }
     reader.ensureEnd()

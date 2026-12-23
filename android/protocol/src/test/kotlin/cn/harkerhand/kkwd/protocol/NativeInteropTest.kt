@@ -68,6 +68,12 @@ class NativeInteropTest {
                 assertEquals("C:\\测试 目录\\进程.exe", processInfo.exe)
                 assertEquals("测试用户", processInfo.user)
 
+                // 混合缺失图标和跨帧图片，检查批量响应顺序。
+                val id = ProcessId(processInfo.pid, processInfo.creationTime)
+                val icons = client.request(Request.Icons(listOf(id, id.copy(creationTime = 1), id))) as Response.Icons
+                assertEquals(listOf(17000, 0, 17000), icons.images.map { it.size })
+                assertTrue(icons.images.last().all { it == 0x89.toByte() })
+
                 val stopped = (client.request(Request.Stop(ProcessId(1234, 300))) as Response.Action).result
                 assertTrue(stopped.success)
                 assertEquals(1234L, stopped.pid)

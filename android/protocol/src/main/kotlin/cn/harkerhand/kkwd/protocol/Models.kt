@@ -174,6 +174,8 @@ sealed interface Request {
     data class Batch(val request: BatchRequest) : Request
 
     data object Ping : Request
+
+    data class Icons(val targets: List<ProcessId>) : Request
 }
 
 /** 服务端响应，对应 Rust 的 `Response` 枚举。 */
@@ -191,4 +193,6 @@ sealed interface Response {
     data object Pong : Response
 
     data class Error(val message: String) : Response
+
+    data class Icons(val images: List<ByteArray>) : Response
 }

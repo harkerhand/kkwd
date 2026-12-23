@@ -129,6 +129,14 @@ fn handle_request(request: Request) -> Response {
             Response::Batch(BatchResponse { results })
         }
         Request::Ping => Response::Pong,
+        Request::Icons(ids) => Response::Icons(
+            ids.into_iter()
+                .map(|id| match (id.pid, id.creation_time) {
+                    (4242, 133000000000000001) => vec![0x89; 17000],
+                    _ => vec![],
+                })
+                .collect(),
+        ),
     }
 }
 

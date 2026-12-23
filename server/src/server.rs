@@ -97,6 +97,7 @@ fn handle_client(
     // 避免未认证连接长期占用连接槽；首个请求通过后再放宽为长连接。
     connection.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut first_request = true;
+    let mut latest = Arc::new(Vec::new());
 
     loop {
         let request: Request = match connection.recv() {
@@ -109,7 +110,10 @@ fn handle_client(
             connection.set_read_timeout(Some(Duration::from_secs(300)))?;
             log::info!("首个加密请求验证成功: {peer:?}");
         }
-        let response = handle_request(state, request);
+        let response = handle_request(state, request, &latest);
+        if let Response::Processes(page) = &response {
+            latest = page.processes.clone();
+        }
         connection.send(&response)?;
     }
 }
@@ -127,7 +131,11 @@ fn is_disconnect(error: &std::io::Error) -> bool {
     )
 }
 
-fn handle_request(state: &ServerState, request: Request) -> Response {
+fn handle_request(
+    state: &ServerState,
+    request: Request,
+    latest: &[kkwd_shared::ProcessInfo],
+) -> Response {
     match request {
         Request::ServerInfo => Response::ServerInfo(state.info.clone()),
         Request::System => with_snapshot(state, |snapshot| {
@@ -155,6 +163,7 @@ fn handle_request(state: &ServerState, request: Request) -> Response {
             Response::Batch(run_batch(snapshot, request))
         }),
         Request::Ping => Response::Pong,
+        Request::Icons(ids) => crate::icons::response(latest, ids),
     }
 }
 

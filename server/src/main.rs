@@ -17,6 +17,7 @@ mod frequency;
 mod sensors;
 mod config;
 mod daemon;
+mod icons;
 mod logging;
 mod memory;
 mod network;

@@ -294,6 +294,8 @@ pub enum Request {
     Kill(ProcessId),
     Batch(BatchRequest),
     Ping,
+    /// 按最近一次进程快照取图标，每批最多 8 项。
+    Icons(Vec<ProcessId>),
 }
 
 /// 服务端响应。
@@ -306,4 +308,6 @@ pub enum Response {
     Batch(BatchResponse),
     Pong,
     Error(String),
+    /// 与请求顺序一致，空字节串表示无法提取。
+    Icons(Vec<Vec<u8>>),
 }
