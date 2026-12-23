@@ -24,8 +24,8 @@ import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
 import cn.harkerhand.kkwd.protocol.NetworkInfo
 import cn.harkerhand.kkwd.protocol.SystemResponse
-import androidx.compose.foundation.clickable
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.style.TextOverflow
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -135,7 +135,6 @@ internal fun PerformanceScreen(
 private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
     val download = MiuixTheme.colorScheme.primary
     val upload = Color(0xFF0CA482)
-    var expanded by rememberSaveable(network.name, network.mac) { mutableStateOf(false) }
     val history = remember(samples, network.name, network.mac) {
         samples.asReversed().map { sample ->
             sample.system.networks.find { it.name == network.name && it.mac == network.mac }
@@ -145,23 +144,19 @@ private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
     // 两个方向共用同一纵轴，以 2 的幂向上取整，避免轻微波动时反复缩放。
     val scale = if (peak <= 1024L) 1024L else java.lang.Long.highestOneBit(peak - 1) * 2
     KkwdCard(Modifier.padding(bottom = 12.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(
-            onClickLabel = if (expanded) "收起网卡地址" else "查看网卡地址",
-        ) { expanded = !expanded }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(network.name, Modifier.weight(1f).padding(end = 12.dp),
-                    style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (expanded) "收起" else "地址", color = download, style = MiuixTheme.textStyles.footnote2)
-            }
-            if (network.model.isNotBlank() && network.model != network.name) {
-                Text(network.model, style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
+        Text(network.name, style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (network.model.isNotBlank() && network.model != network.name) {
+            Text(network.model, style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
-        if (expanded) {
-            InfoRow("IP", network.ip ?: "—")
-            InfoRow("MAC", network.mac)
-        }
+        Text(
+            "IP  ${network.ip ?: "—"}    MAC  ${network.mac.uppercase(Locale.ROOT)}",
+            modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            softWrap = false,
+        )
         Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Text("↓ " + formatRate(network.downloadBps), Modifier.weight(1f), color = download,
                 style = MiuixTheme.textStyles.headline1)
