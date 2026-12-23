@@ -9,6 +9,9 @@
 
 package cn.harkerhand.kkwd.ui
 
+import top.yukonga.miuix.kmp.glass.*
+import top.yukonga.miuix.kmp.blur.*
+
 import android.Manifest
 import android.os.SystemClock
 import android.content.Intent
@@ -93,16 +96,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Back
@@ -205,12 +202,14 @@ private fun ScannerView(
         onDispose { view.keepScreenOn = false }
     }
 
+    val backdrop = rememberPageBackdrop()
     Scaffold(
         topBar = {
-            SmallTopAppBar(
+            GlassTopAppBar(
+            expandable = false, progressiveBlur = true, backdrop = backdrop,
                 title = "扫描配对二维码",
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    GlassIconButton(onClick = onClose) {
                         Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
                     }
                 },
@@ -220,6 +219,7 @@ private fun ScannerView(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                 .padding(padding),
         ) {
             when {
@@ -293,18 +293,17 @@ private fun CameraPermissionContent(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(
+                GlassDialogButton(
                     onClick = onRequest,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 ) {
                     Text("授予相机权限")
                 }
-                TextButton(
-                    text = "打开系统设置",
+                GlassDialogButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.fillMaxWidth(),
-                )
+                ) { Text("打开系统设置") }
             }
         }
     }
@@ -655,17 +654,19 @@ private fun CandidateChooser(
         }
     }
 
+    val backdrop = rememberPageBackdrop()
     Scaffold(
         topBar = {
-            SmallTopAppBar(
+            GlassTopAppBar(
+            expandable = false, progressiveBlur = true, backdrop = backdrop,
                 title = "选择服务器地址",
                 navigationIcon = {
-                    IconButton(onClick = onClose) {
+                    GlassIconButton(onClick = onClose) {
                         Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "关闭")
                     }
                 },
                 actions = {
-                    TextButton(text = "重新扫码", onClick = onRescan)
+                    GlassIconButton(onClick = onRescan) { Icon(MiuixIcons.Symbol.Scan.toImageVector(), "重新扫码") }
                 },
             )
         },
@@ -673,8 +674,8 @@ private fun CandidateChooser(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(bottom = 32.dp),
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 32.dp, start = padding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr), end = padding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)),
         ) {
             item {
                 KkwdCard(modifier = Modifier.padding(top = 8.dp)) {
@@ -699,10 +700,9 @@ private fun CandidateChooser(
 
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Button(
+                    GlassDialogButton(
                         onClick = onRescan,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(),
                     ) {
                         Icon(
                             imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
@@ -719,6 +719,7 @@ private fun CandidateChooser(
 
     val failed = pendingFailed
     ConfirmDialog(
+        backdrop = backdrop,
         show = failed != null,
         title = "该地址测试失败",
         summary = "“${failed?.label.orEmpty()}” 刚才无法连接。仍要保存并尝试使用吗？之后可以在设置中修改地址。",
@@ -751,7 +752,7 @@ private fun CandidateCard(
         is ConnectionTest.Failure -> test.message
     }
 
-    Card(
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -803,11 +804,10 @@ private fun CandidateCard(
         )
 
         if (state.test is ConnectionTest.Failure) {
-            TextButton(
-                text = "重试",
+            GlassDialogButton(
                 onClick = onRetry,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+                role = GlassDialogButtonRole.Primary,
+            ) { Text("重试") }
         }
     }
 }

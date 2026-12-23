@@ -2,6 +2,10 @@
 
 package cn.harkerhand.kkwd.ui
 
+import top.yukonga.miuix.kmp.glass.*
+import androidx.compose.foundation.text.input.*
+import top.yukonga.miuix.kmp.blur.*
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.activity.compose.BackHandler
@@ -18,9 +22,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import cn.harkerhand.kkwd.data.StoredServer
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.blur.Backdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,15 +58,10 @@ import androidx.compose.ui.unit.sp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -75,10 +71,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.Ram
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Timer
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -102,7 +96,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DeviceCard(state, viewModel::reconnect, onServers)
-        Card(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             GlassDropdownPreference(
                 title = "自动刷新",
                 items = intervals.map { if (it == 0L) "关" else "${it / 1000} 秒" },
@@ -122,21 +116,24 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
     var editing by remember { mutableStateOf<StoredServer?>(null) }
     var removing by remember { mutableStateOf<StoredServer?>(null) }
     BackHandler(!state.showScanner && editing == null && removing == null, onBack)
+    val backdrop = rememberPageBackdrop()
     Scaffold(topBar = {
-        SmallTopAppBar(
+        GlassTopAppBar(
+            expandable = false, progressiveBlur = true, backdrop = backdrop,
             title = "服务器列表",
             navigationIcon = { BackButton(onBack) },
             actions = {
-                IconButton(onClick = viewModel::openScanner) {
+                GlassIconButton(onClick = viewModel::openScanner) {
                     Icon(MiuixIcons.Symbol.Add.toImageVector(), "添加服务器", Modifier.size(28.dp))
                 }
             },
         )
     }) { padding ->
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)
+        Column(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+            .verticalScroll(rememberScrollState()).padding(padding)
             .padding(12.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             state.settings.servers.forEach { server ->
-                Card(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     val selected = server.token == state.currentServer?.token
                     val select = { viewModel.selectServer(server.token) }
                     BasicComponent(
@@ -151,10 +148,10 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
                         onClick = select,
                         endActions = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { editing = server }) {
+                                GlassIconButton(onClick = { editing = server }) {
                                     Icon(MiuixIcons.Symbol.Edit.toImageVector(), "编辑地址", Modifier.size(22.dp))
                                 }
-                                IconButton(onClick = { removing = server }) {
+                                GlassIconButton(onClick = { removing = server }) {
                                     Icon(MiuixIcons.Symbol.Delete.toImageVector(), "删除服务器", Modifier.size(22.dp),
                                         tint = MiuixTheme.colorScheme.error)
                                 }
@@ -165,6 +162,7 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
             }
         }
         AddressEditDialog(
+            backdrop = backdrop,
             show = editing != null,
             initialHost = editing?.host.orEmpty(),
             initialPort = editing?.port ?: 0,
@@ -172,6 +170,7 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
             onSave = { host, port -> editing?.let { viewModel.updateServerAddress(it, host, port) } },
         )
         ConfirmDialog(
+            backdrop = backdrop,
             show = removing != null,
             title = "删除服务器",
             summary = "确定删除 ${removing?.label.orEmpty()} 吗？",
@@ -201,11 +200,11 @@ private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit, onServers: (
         isSystemInDarkTheme() -> Color(0xFF1A3825)
         else -> Color(0xFFDFFAE4)
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().height(112.dp),
         pressFeedbackType = PressFeedbackType.Tilt,
         showIndication = true,
-        colors = CardDefaults.defaultColors(color = color, contentColor = MiuixTheme.colorScheme.onSurface),
+        colors = GlassCardDefaults.colors(color = color, contentColor = MiuixTheme.colorScheme.onSurface),
         onClick = {
             if (connected) onServers() else if (!spinning) {
                 spinning = true
@@ -243,7 +242,7 @@ private fun DeviceCard(state: MainUiState, onReconnect: () -> Unit, onServers: (
         }
     }
     if (info != null) {
-        Card(Modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 PcParameter(MiuixIcons.Symbol.Processor.toImageVector(), "处理器", info.cpuBrand)
                 PcParameter(MiuixIcons.Symbol.Ram.toImageVector(), "内存", info.memoryDescription)
@@ -268,25 +267,26 @@ private fun PcParameter(icon: ImageVector, title: String, value: String) {
 
 @Composable
 private fun AddressEditDialog(
+    backdrop: Backdrop?,
     show: Boolean,
     initialHost: String,
     initialPort: Int,
     onDismiss: () -> Unit,
     onSave: (String, Int) -> Unit,
 ) {
-    var host by remember { mutableStateOf(initialHost) }
-    var portText by remember { mutableStateOf(initialPort.toString()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val host = rememberTextFieldState()
+    val portText = rememberTextFieldState()
+    var error by remember(host.text.toString(), portText.text.toString(), show) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(show) {
+    LaunchedEffect(show, initialHost, initialPort) {
         if (show) {
-            host = initialHost
-            portText = initialPort.toString()
-            error = null
+            host.setTextAndPlaceCursorAtEnd(initialHost)
+            portText.setTextAndPlaceCursorAtEnd(initialPort.toString())
         }
     }
 
-    OverlayDialog(
+    GlassDialog(
+        backdrop = backdrop,
         show = show,
         title = "修改服务器地址",
         onDismissRequest = onDismiss,
@@ -294,29 +294,22 @@ private fun AddressEditDialog(
         outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            TextField(
-                value = host,
-                onValueChange = {
-                    host = it
-                    error = null
-                },
+            GlassTextField(
+                state = host,
                 label = "主机名或 IP",
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
-            TextField(
-                value = portText,
-                onValueChange = { value ->
-                    if (value.length <= 5 && value.all(Char::isDigit)) {
-                        portText = value
-                        error = null
-                    }
+            GlassTextField(
+                state = portText,
+                inputTransformation = InputTransformation {
+                    if (length > 5 || !asCharSequence().all(Char::isDigit)) revertAllChanges()
                 },
                 label = "端口",
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -332,17 +325,16 @@ private fun AddressEditDialog(
 
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
+                GlassDialogButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(),
                 ) {
                     Text("取消")
                 }
-                Button(
+                GlassDialogButton(
                     onClick = {
-                        val trimmed = host.trim()
-                        val port = portText.toIntOrNull()
+                        val trimmed = host.text.toString().trim()
+                        val port = portText.text.toString().toIntOrNull()
                         when {
                             trimmed.isBlank() -> error = "服务器地址不能为空"
                             port == null || port !in 1..65535 -> error = "端口必须在 1–65535 之间"
@@ -353,7 +345,7 @@ private fun AddressEditDialog(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 ) {
                     Text("保存")
                 }

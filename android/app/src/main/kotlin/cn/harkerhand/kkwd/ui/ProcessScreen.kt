@@ -2,6 +2,9 @@
 
 package cn.harkerhand.kkwd.ui
 
+import top.yukonga.miuix.kmp.glass.*
+import top.yukonga.miuix.kmp.blur.*
+
 import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -48,15 +51,10 @@ import cn.harkerhand.kkwd.matchesFavorite
 import cn.harkerhand.kkwd.protocol.KillAction
 import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.SortKey
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -174,7 +172,7 @@ private fun ProcessCard(
             process.name.dropLast(4)
         else -> process.name
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
         insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         showIndication = true,
@@ -211,7 +209,7 @@ private fun ProcessCard(
 
 @Composable
 internal fun BackButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    GlassIconButton(onClick = onClick) {
         Icon(MiuixIcons.Symbol.Back.toImageVector(), "返回")
     }
 }
@@ -223,6 +221,7 @@ internal fun DetailsPage(
     viewModel: MainViewModel,
     top: Dp,
     bottom: Dp,
+    backdrop: Backdrop?,
     onDismiss: () -> Unit,
 ) {
     var pendingSingle by remember(selected) { mutableStateOf<Pair<ProcessInfo, KillAction>?>(null) }
@@ -247,7 +246,7 @@ internal fun DetailsPage(
             KkwdCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3)
-                    IconButton(onClick = { viewModel.toggleFavorite(process) }) {
+                    GlassIconButton(onClick = { viewModel.toggleFavorite(process) }) {
                         val favorite = process.matchesFavorite(state.settings.favorites)
                         Icon(MiuixIcons.Symbol.FavoritesFill.toImageVector(), if (favorite) "取消收藏" else "收藏",
                             tint = if (favorite) FavoriteColor else MiuixTheme.colorScheme.onSurfaceVariantActions)
@@ -272,20 +271,17 @@ internal fun DetailsPage(
                 return@item
             }
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
+                GlassDialogButton(
                     onClick = { pendingSingle = process to KillAction.Stop },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    role = GlassDialogButtonRole.Primary,
                 ) {
                     Text("优雅结束")
                 }
-                Button(
+                GlassDialogButton(
                     onClick = { pendingSingle = process to KillAction.Kill },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        contentColor = MiuixTheme.colorScheme.onError,
-                    ),
+                    role = GlassDialogButtonRole.Destructive,
                 ) {
                     Text("强制结束")
                 }
@@ -294,6 +290,7 @@ internal fun DetailsPage(
     }
     val single = pendingSingle
     ConfirmDialog(
+        backdrop = backdrop,
         show = single != null,
         title = when (single?.second) {
             KillAction.Stop -> "优雅结束进程"

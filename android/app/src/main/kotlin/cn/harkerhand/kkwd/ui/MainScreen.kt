@@ -11,8 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.TransformOrigin
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Notes
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -23,14 +24,12 @@ import cn.harkerhand.kkwd.protocol.SortOrder
 import cn.harkerhand.kkwd.withSnapshot
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: SnackbarHostState) {
@@ -38,7 +37,6 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     var servers by rememberSaveable { mutableStateOf(false) }
     var selected by remember(state.currentServer?.token) { mutableStateOf<ProcessInfo?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
     var sorting by remember { mutableStateOf(false) }
     val anchor = rememberGlassPopupAnchor()
     val focus = LocalFocusManager.current
@@ -49,10 +47,9 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     val settingsScroll = MiuixScrollBehavior(rememberTopAppBarState())
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val gap = if (inset > 0.dp) inset + 8.dp else 28.dp
-    val clearance = gap + BarHeight + 12.dp
-    val surface = MiuixTheme.colorScheme.surface
+    val clearance = gap + GlassNavigationBarDefaults.Height + 12.dp
     val glass = android.os.Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported()
-    val bottom = if (glass) rememberLayerBackdrop(backgroundColor = surface) else null
+    val bottom = rememberPageBackdrop()
     val polling = tab != 2
     DisposableEffect(viewModel, polling) {
         viewModel.onProcessScreenVisible(polling)
@@ -60,6 +57,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     }
     fun open(process: ProcessInfo) {
         focus.clearFocus()
+        searching = false
         selected = process
         tab = 1
     }
@@ -82,7 +80,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             },
             label = "navigation",
         ) { page ->
-            val backdrop = if (glass) rememberLayerBackdrop(backgroundColor = surface) else null
+            val backdrop = rememberPageBackdrop()
             val scroll = if (page == 0) processScroll else settingsScroll
             val overlap by remember(page) {
                 derivedStateOf { if (page == 0) list.canScrollBackward else settings.canScrollBackward }
@@ -91,15 +89,16 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                 contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
                 topBar = {
                     if (page == 1) {
-                        SmallTopAppBar(title = "详情", navigationIcon = {
+                        GlassTopAppBar(expandable = false, progressiveBlur = true, backdrop = backdrop, title = "详情", navigationIcon = {
                             if (selected != null) BackButton { tab = 0 }
                         })
                     } else {
                         val title = if (page == 0) "进程" else "设置"
-                        Box(Modifier.glassSearchBarTransition(page == 0 && searching, glass) { 1f }) {
+                        val expanded = page == 0 && searching
+                        val barAlpha by rememberGlassSearchBarAlpha(expanded)
+                        Box(Modifier.glassSearchBarTransition(expanded, glass) { barAlpha }) {
                             GlassTopAppBar(
                                 title = title,
-                                titleAlpha = { 0f },
                                 backdrop = backdrop,
                                 expandable = true,
                                 progressiveBlur = true,
@@ -123,7 +122,6 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                                     }
                                 },
                             )
-                            MovingTitle(title, scroll)
                         }
                     }
                 },
@@ -133,7 +131,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
                     when (page) {
                         0 -> ProcessScreen(state, viewModel, top, clearance, scroll, list, ::open, false)
-                        1 -> DetailsPage(state, selected, viewModel, top, clearance) { tab = 0 }
+                        1 -> DetailsPage(state, selected, viewModel, top, clearance, bottom) { tab = 0 }
                         else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom) { servers = true }
                     }
                 }
@@ -141,28 +139,21 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             if (page == 0) {
                 val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                     GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2
-                GlassScreenSearch(
+                GlassSearchOverlay(
                     expanded = searching,
-                    routeActive = tab == 0,
-                    query = query,
-                    onQueryChange = { query = it; results.requestScrollToItem(0) },
-                    onDismiss = { searching = false },
-                    onExitFinished = { if (!searching) { query = ""; results.requestScrollToItem(0) } },
+                    onDismissRequest = { searching = false },
                     label = "搜索进程、路径或用户",
-                    topInsets = WindowInsets.statusBars,
-                    bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom),
-                    horizontalInsets = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
-                    searchPadding = PaddingValues(top = top),
-                    searchTopPadding = { 0.dp },
-                    focusRequester = remember { FocusRequester() },
+                    blurEnabled = glass,
+                    modifier = Modifier.navigationBarsPadding(),
+                    horizontalInsetsModifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
                     scrollOffset = {
                         when {
-                            query.isBlank() -> 0f
                             results.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
                             else -> results.firstVisibleItemScrollOffset.toFloat()
                         }
                     },
-                ) {
+                ) { query ->
+                    LaunchedEffect(query) { results.scrollToItem(0) }
                     // 搜索层始终覆盖主页，空查询时不创建第二份进程列表。
                     if (query.isNotBlank()) {
                         val filtered = remember(state, query) {
@@ -173,14 +164,27 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                 }
             }
         }
-        AnimatedVisibility(!servers && !(tab == 0 && searching), Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(), exit = fadeOut()) {
-            FloatingTabs(tab, { next ->
+        GlassNavigationBar(
+            items = remember {
+                listOf(
+                    GlassNavigationItem(MiuixIcons.Symbol.ListView.toImageVector(), "进程"),
+                    GlassNavigationItem(MiuixIcons.Symbol.Notes.toImageVector(), "详情"),
+                    GlassNavigationItem(MiuixIcons.Symbol.AppSettings.toImageVector(), "设置"),
+                )
+            },
+            selectedIndex = tab,
+            onSelect = { next ->
                 if (next == 1) selected = null
                 sorting = false
                 tab = next
-            }, bottom, Modifier.padding(bottom = gap))
-        }
+            },
+            visible = !servers && !searching,
+            backdrop = bottom,
+            defaultWindowInsetsPadding = false,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = gap)
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                .widthIn(max = 320.dp).padding(horizontal = 16.dp),
+        )
         GlassTransformPopup(
             show = sorting,
             onDismissRequest = { sorting = false },
@@ -209,22 +213,5 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
         }
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = clearance))
     }
-    }
-}
-
-@Composable
-private fun BoxScope.MovingTitle(title: String, scroll: ScrollBehavior) {
-    val style = MiuixTheme.textStyles.title1
-    val ratio = MiuixTheme.textStyles.title3.fontSize.value / style.fontSize.value
-    // One glyph layer follows the bar's measured height, including the system inset.
-    Box(Modifier.matchParentSize().statusBarsPadding()) {
-        Text(title, style = style, modifier = Modifier.padding(start = 26.dp).graphicsLayer {
-            val fraction = scroll.state.collapsedFraction.coerceIn(0f, 1f)
-            transformOrigin = TransformOrigin(0f, 0.5f)
-            scaleX = 1f + (ratio - 1f) * fraction
-            scaleY = scaleX
-            translationX = -6.dp.toPx() * fraction
-            translationY = (52.dp.toPx() - size.height) / 2 + (26.dp.toPx() + size.height / 2) * (1f - fraction)
-        })
     }
 }

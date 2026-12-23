@@ -2,12 +2,14 @@
 
 package cn.harkerhand.kkwd.ui
 
+import top.yukonga.miuix.kmp.glass.*
+import top.yukonga.miuix.kmp.blur.*
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,45 +17,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -62,7 +47,7 @@ fun KkwdCard(
     insideMargin: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
@@ -200,60 +185,15 @@ fun SwitchRow(
     )
 }
 
-data class DialogOption<T>(
-    val value: T,
-    val title: String,
-    val summary: String? = null,
-)
-
 @Composable
-fun <T> OptionDialog(
-    show: Boolean,
-    title: String,
-    options: List<DialogOption<T>>,
-    selected: T?,
-    onSelect: (T) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    OverlayDialog(
-        show = show,
-        title = title,
-        onDismissRequest = onDismiss,
-        largeScreen = false,
-        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, option ->
-                BasicComponent(
-                    title = option.title,
-                    summary = option.summary,
-                    onClick = {
-                        onSelect(option.value)
-                        onDismiss()
-                    },
-                    endActions = {
-                        if (option.value == selected) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
-                                contentDescription = "已选择",
-                                modifier = Modifier.size(20.dp),
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                )
-                if (index != options.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-                    )
-                }
-            }
-        }
-    }
-}
+internal fun rememberPageBackdrop() =
+    if (android.os.Build.VERSION.SDK_INT >= 33 && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported())
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    else null
 
 @Composable
 fun ConfirmDialog(
+    backdrop: Backdrop?,
     show: Boolean,
     title: String,
     summary: String,
@@ -262,7 +202,8 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(
+    GlassDialog(
+        backdrop = backdrop,
         show = show,
         title = title,
         summary = summary,
@@ -274,130 +215,22 @@ fun ConfirmDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Button(
+            GlassDialogButton(
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(),
             ) {
                 Text("取消")
             }
-            Button(
+            GlassDialogButton(
                 onClick = {
                     onConfirm()
                     onDismiss()
                 },
                 modifier = Modifier.weight(1f),
-                colors = if (destructive) {
-                    ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        contentColor = MiuixTheme.colorScheme.onError,
-                    )
-                } else {
-                    ButtonDefaults.buttonColorsPrimary()
-                },
+                role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
             ) {
                 Text(confirmText)
             }
-        }
-    }
-}
-
-/** 进程收藏编辑对话框：手动添加关键词，或删除已有条目。 */
-@Composable
-fun FavoritesDialog(
-    show: Boolean,
-    favorites: List<String>,
-    onAdd: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var keyword by remember { mutableStateOf("") }
-
-    LaunchedEffect(show) {
-        if (show) keyword = ""
-    }
-
-    OverlayDialog(
-        show = show,
-        title = "进程收藏",
-        onDismissRequest = onDismiss,
-        largeScreen = false,
-        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextField(
-                    value = keyword,
-                    onValueChange = { keyword = it },
-                    label = "可执行文件名关键词",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    onClick = {
-                        val trimmed = keyword.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onAdd(trimmed)
-                            keyword = ""
-                        }
-                    },
-                    enabled = keyword.isNotBlank(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text("添加")
-                }
-            }
-
-            if (favorites.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 240.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    favorites.forEachIndexed { index, favorite ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = favorite,
-                                modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.body1,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            IconButton(onClick = { onRemove(favorite) }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
-                                    contentDescription = "删除",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
-                        }
-                        if (index != favorites.lastIndex) {
-                            HorizontalDivider()
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            TextButton(
-                text = "关闭",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

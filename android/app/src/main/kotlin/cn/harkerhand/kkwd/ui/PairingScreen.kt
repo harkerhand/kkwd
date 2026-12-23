@@ -2,6 +2,8 @@
 
 package cn.harkerhand.kkwd.ui
 
+import top.yukonga.miuix.kmp.glass.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.MainViewModel
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -92,10 +92,10 @@ fun PairingScreen(
 
             item {
                 KkwdCard {
-                    Button(
+                    GlassDialogButton(
                         onClick = viewModel::openScanner,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        role = GlassDialogButtonRole.Primary,
                     ) {
                         Icon(
                             imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
