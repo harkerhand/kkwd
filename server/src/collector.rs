@@ -25,6 +25,7 @@ const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(MIN_SAMPLE_INTERVAL_
 
 pub struct Collector {
     sys: System,
+    traffic: crate::network::Traffic,
     #[cfg(windows)]
     frequencies: Option<crate::frequency::Frequencies>,
     gpus: Option<Gpus>,
@@ -43,6 +44,7 @@ impl Collector {
 
         let mut collector = Self {
             sys,
+            traffic: Default::default(),
             #[cfg(windows)]
             frequencies: None,
             gpus,
@@ -52,6 +54,7 @@ impl Collector {
             seq: 0,
         };
         collector.refresh();
+        collector.traffic.sample();
         #[cfg(windows)]
         {
             collector.frequencies = crate::frequency::Frequencies::open(collector.sys.cpus().len());
@@ -97,6 +100,7 @@ impl Collector {
             freq.prime();
         }
         self.refresh();
+        self.traffic.sample();
     }
 
     /// 采一次样。两次 `tick` 之间至少间隔 `MIN_SAMPLE_INTERVAL`。
@@ -160,6 +164,7 @@ impl Collector {
             per_core_mhz: self.sys.cpus().iter().map(|cpu| cpu.frequency()).collect(),
             cpu_temperature_c: None,
             cpu_power_w: None,
+            networks: self.traffic.sample(),
             per_core_usage: self.sys.cpus().iter().map(|cpu| cpu.usage()).collect(),
             memory_total: self.sys.total_memory(),
             memory_used: self.sys.used_memory(),

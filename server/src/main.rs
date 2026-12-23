@@ -19,6 +19,7 @@ mod config;
 mod daemon;
 mod logging;
 mod memory;
+mod network;
 mod qr;
 mod server;
 mod win;

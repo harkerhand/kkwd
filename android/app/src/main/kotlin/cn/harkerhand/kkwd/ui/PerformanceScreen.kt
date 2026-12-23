@@ -22,7 +22,17 @@ import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
-import cn.harkerhand.kkwd.protocol.SystemStats
+import cn.harkerhand.kkwd.protocol.NetworkInfo
+import cn.harkerhand.kkwd.protocol.SystemResponse
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextOverflow
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ConnectionSpeed
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -38,6 +48,8 @@ internal fun PerformanceScreen(
     bottom: Dp,
     scroll: ScrollBehavior,
     list: LazyListState,
+    perCore: Boolean,
+    onModeChange: (Boolean) -> Unit,
 ) {
     val connected = state.connection == ConnectionState.Connected
     val stats = state.samples.lastOrNull()?.system
@@ -71,9 +83,28 @@ internal fun PerformanceScreen(
             if (stats != null) {
                 item("cpu") {
                     val color = MiuixTheme.colorScheme.primary
-                    MetricCard("CPU", state.serverInfo?.cpuBrand, stats.cpuUsage, color) {
-                        SensorLine(null, stats.cpuTemperatureC, stats.cpuPowerW)
-                        CoreGrid(stats, color)
+                    val hasCores = stats.perCoreUsage.isNotEmpty()
+                    MetricCard("CPU", state.serverInfo?.cpuBrand, null, color, action = {
+                        if (hasCores) {
+                            GlassIconButton(onClick = { onModeChange(!perCore) }) {
+                                val icon = if (perCore) MiuixIcons.Symbol.ConnectionSpeed else MiuixIcons.Symbol.GridView
+                                Icon(
+                                    icon.toImageVector(),
+                                    if (perCore) "切换到总体" else "切换到分核",
+                                    Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }) {
+                        val clocks = stats.perCoreMhz.filter { it > 0 }
+                        val frequency = if (clocks.isEmpty()) null else "%.2f GHz".us(clocks.average() / 1000)
+                        SensorLine(frequency, stats.cpuTemperatureC, stats.cpuPowerW)
+                        if (perCore && hasCores) {
+                            CoreGrid(state.samples, color)
+                        } else {
+                            Trend(state.samples.map { it.system.cpuUsage }, color)
+                        }
+                        Capacity("内存", stats.memoryUsed, stats.memoryTotal, color)
                     }
                 }
                 stats.gpus.forEachIndexed { index, gpu ->
@@ -90,19 +121,68 @@ internal fun PerformanceScreen(
                         }
                     }
                 }
-                if (stats.memoryTotal > 0) {
-                    item("memory") {
-                        val color = Color(0xFF9170E8)
-                        val percent = 100f * stats.memoryUsed / stats.memoryTotal
-                        MetricCard("内存", state.serverInfo?.memoryDescription, percent, color) {
-                            Capacity("已用", stats.memoryUsed, stats.memoryTotal, color)
-                        }
+                stats.networks.forEach { network ->
+                    item("network-${network.mac}-${network.name}") {
+                        NetworkCard(network, state.samples)
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
+    val download = MiuixTheme.colorScheme.primary
+    val upload = Color(0xFF0CA482)
+    var expanded by rememberSaveable(network.name, network.mac) { mutableStateOf(false) }
+    val history = remember(samples, network.name, network.mac) {
+        samples.asReversed().map { sample ->
+            sample.system.networks.find { it.name == network.name && it.mac == network.mac }
+        }.takeWhile { it?.downloadBps != null && it.uploadBps != null }.filterNotNull().asReversed()
+    }
+    val peak = history.maxOfOrNull { maxOf(it.downloadBps ?: 0L, it.uploadBps ?: 0L) } ?: 0L
+    // 两个方向共用同一纵轴，以 2 的幂向上取整，避免轻微波动时反复缩放。
+    val scale = if (peak <= 1024L) 1024L else java.lang.Long.highestOneBit(peak - 1) * 2
+    KkwdCard(Modifier.padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().clickable(
+            onClickLabel = if (expanded) "收起网卡地址" else "查看网卡地址",
+        ) { expanded = !expanded }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("网络", style = MiuixTheme.textStyles.title3)
+                Spacer(Modifier.width(12.dp))
+                Text(network.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (expanded) "收起" else "地址", color = download, style = MiuixTheme.textStyles.footnote2)
+            }
+            if (network.model.isNotBlank() && network.model != network.name) {
+                Text(network.model, style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+        }
+        if (expanded) {
+            InfoRow("IP", network.ip ?: "—")
+            InfoRow("MAC", network.mac)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            Text("↓ " + formatRate(network.downloadBps), Modifier.weight(1f), color = download,
+                style = MiuixTheme.textStyles.headline1)
+            Text("↑ " + formatRate(network.uploadBps), Modifier.weight(1f), color = upload,
+                style = MiuixTheme.textStyles.headline1)
+        }
+        Trend(
+            values = history.map { (it.downloadBps ?: 0L) * 100f / scale },
+            color = download,
+            secondary = history.map { (it.uploadBps ?: 0L) * 100f / scale },
+            secondaryColor = upload,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Text("已接收 " + formatBytes(network.received), Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2)
+            Text("已发送 " + formatBytes(network.sent), Modifier.weight(1f), style = MiuixTheme.textStyles.footnote2)
+        }
+    }
+}
+
+private fun formatRate(bytes: Long?) = bytes?.let { formatBytes(it) + "/s" } ?: "—"
 
 private fun String.us(value: Number) = String.format(Locale.US, this, value)
 
@@ -112,12 +192,14 @@ private fun MetricCard(
     model: String?,
     usage: Float?,
     color: Color,
+    action: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     KkwdCard(Modifier.padding(bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.title3)
             usage?.let { Text(formatPercent(it), color = color, style = MiuixTheme.textStyles.title3) }
+            action()
         }
         if (!model.isNullOrBlank()) {
             Text(model, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -143,25 +225,29 @@ private fun Capacity(label: String, used: Long?, total: Long?, color: Color) {
 }
 
 @Composable
-private fun CoreGrid(stats: SystemStats, color: Color) {
+private fun CoreGrid(samples: List<SystemResponse>, color: Color) {
+    val stats = samples.last().system
+    val histories = remember(samples) {
+        stats.perCoreUsage.indices.map { i ->
+            samples.mapNotNull { it.system.perCoreUsage.getOrNull(i) }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         val columns = ((maxWidth + 6.dp) / 82.dp).toInt().coerceIn(1, 8)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             stats.perCoreUsage.indices.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { i ->
-                        val load = stats.perCoreUsage[i].coerceIn(0f, 100f)
                         val mhz = stats.perCoreMhz.getOrNull(i)?.takeIf { it > 0 }
                         Column(
                             Modifier.weight(1f)
-                                .background(color.copy(alpha = 0.06f + load * 0.0025f), RoundedCornerShape(12.dp))
-                                .padding(vertical = 8.dp),
+                                .background(color.copy(alpha = 0.065f), RoundedCornerShape(12.dp))
+                                .padding(top = 6.dp, bottom = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text("#$i", style = MiuixTheme.textStyles.footnote2,
+                            Text(mhz?.let { "$it MHz" } ?: "—", style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            Text("%.0f%%".us(load), style = MiuixTheme.textStyles.headline1)
-                            Text(mhz?.let { "$it MHz" } ?: "—", style = MiuixTheme.textStyles.footnote2)
+                            Trend(histories[i], color, height = 38.dp, compact = true)
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -173,27 +259,40 @@ private fun CoreGrid(stats: SystemStats, color: Color) {
 
 // 横轴为最近 60 次采样，纵轴固定为 0–100%，缺少历史时从右侧开始绘制。
 @Composable
-private fun Trend(values: List<Float>, color: Color) {
-    Canvas(Modifier.fillMaxWidth().padding(top = 12.dp).height(72.dp)) {
+private fun Trend(
+    values: List<Float>,
+    color: Color,
+    height: Dp = 96.dp,
+    compact: Boolean = false,
+    secondary: List<Float> = emptyList(),
+    secondaryColor: Color = color,
+) {
+    Canvas(Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 12.dp).height(height)) {
         val w = size.width - 6.dp.toPx()
         val h = size.height - 6.dp.toPx()
         val inset = 3.dp.toPx()
-        for (i in 0..4) {
-            val y = inset + h * i / 4
+        val divisions = 2
+        for (i in 0..divisions) {
+            val y = inset + h * i / divisions
             drawLine(color.copy(alpha = 0.13f), Offset(inset, y), Offset(w + inset, y), 1.dp.toPx())
         }
-        val line = Path()
-        val start = inset + w * (60 - values.size) / 59
-        var end = Offset.Zero
-        values.forEachIndexed { i, value ->
-            end = Offset(start + w * i / 59, inset + h * (1f - value.coerceIn(0f, 100f) / 100f))
-            if (i == 0) line.moveTo(end.x, end.y) else line.lineTo(end.x, end.y)
+        fun series(values: List<Float>, color: Color) {
+            if (values.isEmpty()) return
+            val line = Path()
+            val start = inset + w * (60 - values.size) / 59
+            var end = Offset.Zero
+            values.forEachIndexed { i, value ->
+                end = Offset(start + w * i / 59, inset + h * (1f - value.coerceIn(0f, 100f) / 100f))
+                if (i == 0) line.moveTo(end.x, end.y) else line.lineTo(end.x, end.y)
+            }
+            drawPath(line, color, style = Stroke(if (compact) 1.25.dp.toPx() else 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            line.lineTo(end.x, inset + h)
+            line.lineTo(start, inset + h)
+            line.close()
+            drawPath(line, Brush.verticalGradient(listOf(color.copy(alpha = 0.24f), Color.Transparent)))
+            drawCircle(color, if (compact) 1.75.dp.toPx() else inset, end)
         }
-        drawPath(line, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        line.lineTo(end.x, inset + h)
-        line.lineTo(start, inset + h)
-        line.close()
-        drawPath(line, Brush.verticalGradient(listOf(color.copy(alpha = 0.24f), Color.Transparent)))
-        drawCircle(color, inset, end)
+        series(values, color)
+        series(secondary, secondaryColor)
     }
 }

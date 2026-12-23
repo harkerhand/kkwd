@@ -335,6 +335,18 @@ private fun PostcardReader.readSystemStats(): SystemStats = SystemStats(
     perCoreMhz = readList { readU64() },
     cpuTemperatureC = readOptionF32(),
     cpuPowerW = readOptionF32(),
+    networks = readList {
+        NetworkInfo(
+            name = readString(),
+            model = readString(),
+            mac = readString(),
+            ip = readOptionString(),
+            received = readU64(),
+            sent = readU64(),
+            downloadBps = readOptionU64(),
+            uploadBps = readOptionU64(),
+        )
+    },
 )
 
 private fun PostcardReader.readGpuInfo(): GpuInfo = GpuInfo(

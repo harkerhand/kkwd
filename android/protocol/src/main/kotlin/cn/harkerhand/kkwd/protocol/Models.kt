@@ -73,6 +73,18 @@ data class SystemStats(
     val perCoreMhz: List<Long> = emptyList(),
     val cpuTemperatureC: Float? = null,
     val cpuPowerW: Float? = null,
+    val networks: List<NetworkInfo> = emptyList(),
+)
+
+data class NetworkInfo(
+    val name: String,
+    val model: String,
+    val mac: String,
+    val ip: String?,
+    val received: Long,
+    val sent: Long,
+    val downloadBps: Long?,
+    val uploadBps: Long?,
 )
 
 /** 单个进程的实时信息。 */

@@ -184,6 +184,20 @@ pub struct SystemStats {
     pub per_core_mhz: Vec<u64>,
     pub cpu_temperature_c: Option<f32>,
     pub cpu_power_w: Option<f32>,
+    pub networks: Vec<NetworkInfo>,
+}
+
+/// 每张网卡的累计字节数和速率（字节/秒）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkInfo {
+    pub name: String,
+    pub model: String,
+    pub mac: String,
+    pub ip: Option<String>,
+    pub received: u64,
+    pub sent: u64,
+    pub download_bps: Option<u64>,
+    pub upload_bps: Option<u64>,
 }
 
 /// 单个进程的实时信息。

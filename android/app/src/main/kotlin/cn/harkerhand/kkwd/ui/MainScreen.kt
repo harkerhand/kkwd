@@ -42,6 +42,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     val list = rememberLazyListState()
     val results = rememberLazyListState()
     val performance = rememberLazyListState()
+    var perCore by rememberSaveable { mutableStateOf(true) }
     val performanceScroll = MiuixScrollBehavior(rememberTopAppBarState())
     val settings = rememberScrollState()
     val processScroll = MiuixScrollBehavior(rememberTopAppBarState())
@@ -133,7 +134,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
                     when (page) {
                         0 -> ProcessScreen(state, viewModel, top, clearance, scroll, list, ::open, false)
-                        1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance)
+                        1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance, perCore) { perCore = it }
                         else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom) { servers = true }
                     }
                 }
