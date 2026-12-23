@@ -67,6 +67,8 @@ class NativeInteropTest {
                 assertEquals(133000000000000001L, processInfo.creationTime)
                 assertEquals("C:\\测试 目录\\进程.exe", processInfo.exe)
                 assertEquals("测试用户", processInfo.user)
+                assertEquals("测试程序", processInfo.displayName)
+                assertTrue(processInfo.windowsComponent)
 
                 // 混合缺失图标和跨帧图片，检查批量响应顺序。
                 val id = ProcessId(processInfo.pid, processInfo.creationTime)

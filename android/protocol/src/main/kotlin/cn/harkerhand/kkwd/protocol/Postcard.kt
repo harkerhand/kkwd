@@ -393,6 +393,8 @@ private fun PostcardReader.readProcessInfo(): ProcessInfo = ProcessInfo(
     startTime = readU64(),
     runTime = readU64(),
     user = readOptionString(),
+    displayName = readOptionString(),
+    windowsComponent = readBool(),
 )
 
 private fun PostcardReader.readActionResult(): ActionResult = ActionResult(

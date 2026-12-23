@@ -219,6 +219,10 @@ pub struct ProcessInfo {
     /// 已运行时长（秒）。
     pub run_time: u64,
     pub user: Option<String>,
+    /// 版本资源中的显示名，服务宿主优先显示托管的服务。
+    pub display_name: Option<String>,
+    /// 仅用于列表分类，不参与进程身份验证。
+    pub windows_component: bool,
 }
 
 /// 一次完整采样。

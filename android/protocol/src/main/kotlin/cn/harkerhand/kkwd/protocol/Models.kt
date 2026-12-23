@@ -99,6 +99,8 @@ data class ProcessInfo(
     val startTime: Long,
     val runTime: Long,
     val user: String?,
+    val displayName: String? = null,
+    val windowsComponent: Boolean = false,
 )
 
 /** 整机指标响应。 */

@@ -25,6 +25,8 @@ const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(MIN_SAMPLE_INTERVAL_
 
 pub struct Collector {
     sys: System,
+    #[cfg(windows)]
+    labels: crate::process_labels::Labels,
     traffic: crate::network::Traffic,
     #[cfg(windows)]
     frequencies: Option<crate::frequency::Frequencies>,
@@ -44,6 +46,8 @@ impl Collector {
 
         let mut collector = Self {
             sys,
+            #[cfg(windows)]
+            labels: Default::default(),
             traffic: Default::default(),
             #[cfg(windows)]
             frequencies: None,
@@ -195,7 +199,7 @@ impl Collector {
         }
     }
 
-    fn process_list(&self, sample_start: u64) -> Vec<ProcessInfo> {
+    fn process_list(&mut self, sample_start: u64) -> Vec<ProcessInfo> {
         let mut processes: Vec<ProcessInfo> = self
             .sys
             .processes()
@@ -220,6 +224,8 @@ impl Collector {
                 virtual_memory: process.virtual_memory(),
                 start_time: process.start_time(),
                 run_time: process.run_time(),
+                display_name: None,
+                windows_component: false,
                 user: process.user_id().and_then(|uid| {
                     self.users
                         .as_ref()
@@ -230,6 +236,8 @@ impl Collector {
             .collect();
 
         processes.sort_by_key(|process| process.pid);
+        #[cfg(windows)]
+        self.labels.apply(&mut processes);
         processes
     }
 }

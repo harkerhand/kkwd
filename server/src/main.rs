@@ -21,6 +21,8 @@ mod icons;
 mod logging;
 mod memory;
 mod network;
+#[cfg(windows)]
+mod process_labels;
 mod qr;
 mod server;
 mod win;

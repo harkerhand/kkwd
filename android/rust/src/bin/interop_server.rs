@@ -92,6 +92,8 @@ fn handle_request(request: Request) -> Response {
                 start_time: 1_600_000_000,
                 run_time: 3600,
                 user: Some("测试用户".to_owned()),
+                display_name: Some("测试程序".to_owned()),
+                windows_component: true,
             };
             Response::Processes(ProcessListResponse {
                 seq: 42,

@@ -74,7 +74,7 @@ class PostcardTest {
     fun `解析进程列表响应`() {
         val hex = "020781d095ffbc31019221ac020010e6b58be8af95e8bf9be7a88b2e6578650114433a5c" +
             "e6b58be8af955ce8bf9be7a88b2e6578650352756e00004c418080808002808080800880" +
-            "a0f8fa05901c00000000000000000000000000000000"
+            "a0f8fa05901c00010341707001000000000000000000000000000000"
         val response = (decodeResponse(hex.hexToBytes()) as Response.Processes).processes
 
         assertEquals(7, response.seq)
@@ -89,6 +89,8 @@ class PostcardTest {
         assertEquals(512L * 1024 * 1024, process.memory)
         assertEquals(3600, process.runTime)
         assertNull(process.user)
+        assertEquals("App", process.displayName)
+        assertTrue(process.windowsComponent)
     }
 
     @Test
