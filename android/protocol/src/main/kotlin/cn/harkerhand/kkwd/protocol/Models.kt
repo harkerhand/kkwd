@@ -55,6 +55,9 @@ data class GpuInfo(
     val usage: Float? = null,
     val totalMemory: Long? = null,
     val usedMemory: Long? = null,
+    val clockMhz: Long? = null,
+    val temperatureC: Float? = null,
+    val powerW: Float? = null,
 )
 
 /** 整机实时指标。 */
@@ -67,6 +70,9 @@ data class SystemStats(
     val swapUsed: Long = 0,
     val uptimeSecs: Long = 0,
     val gpus: List<GpuInfo> = emptyList(),
+    val perCoreMhz: List<Long> = emptyList(),
+    val cpuTemperatureC: Float? = null,
+    val cpuPowerW: Float? = null,
 )
 
 /** 单个进程的实时信息。 */
@@ -97,6 +103,7 @@ data class ProcessListResponse(
     val seq: Long,
     val timestampMs: Long,
     val processes: List<ProcessInfo>,
+    val system: SystemStats = SystemStats(),
 )
 
 /** 客户端排序字段。 */

@@ -1,6 +1,5 @@
 package cn.harkerhand.kkwd.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,7 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.NotesFill
+import top.yukonga.miuix.kmp.icon.symbol.ConnectionSpeed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -42,6 +41,8 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
     val results = rememberLazyListState()
+    val performance = rememberLazyListState()
+    val performanceScroll = MiuixScrollBehavior(rememberTopAppBarState())
     val settings = rememberScrollState()
     val processScroll = MiuixScrollBehavior(rememberTopAppBarState())
     val settingsScroll = MiuixScrollBehavior(rememberTopAppBarState())
@@ -57,11 +58,8 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     }
     fun open(process: ProcessInfo) {
         focus.clearFocus()
-        searching = false
         selected = process
-        tab = 1
     }
-    BackHandler(tab == 1 && selected != null) { tab = 0 }
     Scaffold(contentWindowInsets = WindowInsets(0)) { _ ->
     Box(Modifier.fillMaxSize()) {
         val depth by animateFloatAsState(if (servers) 1f else 0f, tween(340), label = "serverDepth")
@@ -81,48 +79,52 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             label = "navigation",
         ) { page ->
             val backdrop = rememberPageBackdrop()
-            val scroll = if (page == 0) processScroll else settingsScroll
+            val scroll = when (page) { 0 -> processScroll; 1 -> performanceScroll; else -> settingsScroll }
             val overlap by remember(page) {
-                derivedStateOf { if (page == 0) list.canScrollBackward else settings.canScrollBackward }
+                derivedStateOf {
+                    when (page) {
+                        0 -> list.canScrollBackward
+                        1 -> performance.canScrollBackward
+                        else -> settings.canScrollBackward
+                    }
+                }
             }
             Scaffold(
                 contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
                 topBar = {
-                    if (page == 1) {
-                        GlassTopAppBar(expandable = false, progressiveBlur = true, backdrop = backdrop, title = "详情", navigationIcon = {
-                            if (selected != null) BackButton { tab = 0 }
-                        })
-                    } else {
-                        val title = if (page == 0) "进程" else "设置"
-                        val expanded = page == 0 && searching
-                        val barAlpha by rememberGlassSearchBarAlpha(expanded)
-                        Box(Modifier.glassSearchBarTransition(expanded, glass) { barAlpha }) {
-                            GlassTopAppBar(
-                                title = title,
-                                backdrop = backdrop,
-                                expandable = true,
-                                progressiveBlur = true,
-                                isContentScrolled = overlap,
-                                backgroundAlpha = { if (overlap) 1f else 0f },
-                                scrollBehavior = scroll,
-                                actions = {
-                                    if (page == 0) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            GlassIconButton(onClick = { searching = true }) {
-                                                Icon(MiuixIcons.Symbol.Search.toImageVector(), "搜索", Modifier.size(28.dp))
-                                            }
-                                            GlassIconButton(
-                                                onClick = { sorting = !sorting },
-                                                modifier = Modifier.glassPopupAnchor(anchor, GlassTopAppBarDefaults.ButtonSize / 2, floating = true),
-                                            ) {
-                                                Icon(MiuixIcons.Symbol.Sort1.toImageVector(), "筛选和排序",
-                                                    Modifier.size(28.dp).glassPopupAnchorContent(anchor))
-                                            }
+                    val title = when (page) {
+                        0 -> "进程"
+                        1 -> "性能"
+                        else -> "设置"
+                    }
+                    val expanded = page == 0 && searching
+                    val barAlpha by rememberGlassSearchBarAlpha(expanded)
+                    Box(Modifier.glassSearchBarTransition(expanded, glass) { barAlpha }) {
+                        GlassTopAppBar(
+                            title = title,
+                            backdrop = backdrop,
+                            expandable = true,
+                            progressiveBlur = true,
+                            isContentScrolled = overlap,
+                            backgroundAlpha = { if (overlap) 1f else 0f },
+                            scrollBehavior = scroll,
+                            actions = {
+                                if (page == 0) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GlassIconButton(onClick = { searching = true }) {
+                                            Icon(MiuixIcons.Symbol.Search.toImageVector(), "搜索", Modifier.size(28.dp))
+                                        }
+                                        GlassIconButton(
+                                            onClick = { sorting = !sorting },
+                                            modifier = Modifier.glassPopupAnchor(anchor, GlassTopAppBarDefaults.ButtonSize / 2, floating = true),
+                                        ) {
+                                            Icon(MiuixIcons.Symbol.Sort1.toImageVector(), "筛选和排序",
+                                                Modifier.size(28.dp).glassPopupAnchorContent(anchor))
                                         }
                                     }
-                                },
-                            )
-                        }
+                                }
+                            },
+                        )
                     }
                 },
             ) { padding ->
@@ -131,7 +133,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
                     when (page) {
                         0 -> ProcessScreen(state, viewModel, top, clearance, scroll, list, ::open, false)
-                        1 -> DetailsPage(state, selected, viewModel, top, clearance, bottom) { tab = 0 }
+                        1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance, ::open)
                         else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom) { servers = true }
                     }
                 }
@@ -168,13 +170,12 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             items = remember {
                 listOf(
                     GlassNavigationItem(MiuixIcons.Symbol.ListView.run { toImageVector(weight = maxWeight) }, "进程"),
-                    GlassNavigationItem(MiuixIcons.Symbol.NotesFill.toImageVector(), "详情"),
+                    GlassNavigationItem(MiuixIcons.Symbol.ConnectionSpeed.run { toImageVector(weight = maxWeight) }, "性能"),
                     GlassNavigationItem(MiuixIcons.Symbol.AppSettings.toImageVector(), "设置"),
                 )
             },
             selectedIndex = tab,
             onSelect = { next ->
-                if (next == 1) selected = null
                 sorting = false
                 tab = next
             },
@@ -211,6 +212,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
         ) {
             ServerScreen(state, viewModel) { servers = false }
         }
+        ProcessDialog(state, selected, viewModel, bottom) { selected = null }
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = clearance))
     }
     }

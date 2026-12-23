@@ -142,6 +142,7 @@ fn handle_request(state: &ServerState, request: Request) -> Response {
                 seq: snapshot.seq,
                 timestamp_ms: snapshot.timestamp_ms,
                 processes: snapshot.processes.clone(),
+                system: snapshot.system.clone(),
             })
         }),
         Request::Stop(target) => with_snapshot(state, |snapshot| {

@@ -11,6 +11,7 @@ import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.ProcessId
 import cn.harkerhand.kkwd.protocol.Request
 import cn.harkerhand.kkwd.protocol.ServerInfo
+import cn.harkerhand.kkwd.protocol.SystemResponse
 import cn.harkerhand.kkwd.protocol.SortKey
 import cn.harkerhand.kkwd.protocol.SortOrder
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ data class MainUiState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionError: String? = null,
     val serverInfo: ServerInfo? = null,
+    val samples: List<SystemResponse> = emptyList(),
     val processes: List<ProcessInfo> = emptyList(),
     val snapshot: List<ProcessInfo> = emptyList(),
     val processFilter: ProcessFilter = ProcessFilter(),

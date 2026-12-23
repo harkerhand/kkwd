@@ -53,7 +53,7 @@ class PostcardTest {
     fun `解析 System 响应`() {
         val hex = "012a80d095ffbc3100002a4203000020410000a0410000f0418080808080018080808030" +
             "80808080208080808004c0c407010106e58e82e595860108546573742047505501000015" +
-            "42018080808060018080808018"
+            "42018080808060018080808018000000000000"
         val response = (decodeResponse(hex.hexToBytes()) as Response.System).system
 
         assertEquals(42, response.seq)
@@ -74,7 +74,7 @@ class PostcardTest {
     fun `解析进程列表响应`() {
         val hex = "020781d095ffbc31019221ac020010e6b58be8af95e8bf9be7a88b2e6578650114433a5c" +
             "e6b58be8af955ce8bf9be7a88b2e6578650352756e00004c418080808002808080800880" +
-            "a0f8fa05901c00"
+            "a0f8fa05901c000000000000000000000000000000"
         val response = (decodeResponse(hex.hexToBytes()) as Response.Processes).processes
 
         assertEquals(7, response.seq)

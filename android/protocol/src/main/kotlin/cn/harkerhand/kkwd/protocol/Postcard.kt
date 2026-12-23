@@ -332,6 +332,9 @@ private fun PostcardReader.readSystemStats(): SystemStats = SystemStats(
     swapUsed = readU64(),
     uptimeSecs = readU64(),
     gpus = readList { readGpuInfo() },
+    perCoreMhz = readList { readU64() },
+    cpuTemperatureC = readOptionF32(),
+    cpuPowerW = readOptionF32(),
 )
 
 private fun PostcardReader.readGpuInfo(): GpuInfo = GpuInfo(
@@ -340,12 +343,16 @@ private fun PostcardReader.readGpuInfo(): GpuInfo = GpuInfo(
     usage = readOptionF32(),
     totalMemory = readOptionU64(),
     usedMemory = readOptionU64(),
+    clockMhz = readOptionU32(),
+    temperatureC = readOptionF32(),
+    powerW = readOptionF32(),
 )
 
 private fun PostcardReader.readProcessListResponse(): ProcessListResponse = ProcessListResponse(
     seq = readU64(),
     timestampMs = readU64(),
     processes = readList { readProcessInfo() },
+    system = readSystemStats(),
 )
 
 private fun PostcardReader.readProcessInfo(): ProcessInfo = ProcessInfo(

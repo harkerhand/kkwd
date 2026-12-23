@@ -12,9 +12,23 @@ Windows 局域网进程监控与控制服务，附带 **Miuix（HyperOS 风格�
 - 优雅结束（WM_CLOSE）与强制结束（TerminateProcess）
 - CLI 配对 / 后台启动 / 停止 / 状态查询
 - 首次运行自动生成密钥，保存在用户目录的 `kkwd/config.toml`
-- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 设置两页，支持本地搜索、排序和结束进程
+- **Android 客户端**：Kotlin + Jetpack Compose + Miuix，进程 / 性能 / 设置三页，支持本地搜索、排序、收藏，在底部弹窗查看详情和结束进程
 - **扫码配对**：电脑终端打印二维码，二维码包含全部局域网地址；App 自动测试每个地址并让用户选择
 - **协议代码复用**：Android 端通过 JNI 直接调用 `shared/` 编译出的 64 位 `.so`，不在 Kotlin 里重写加密逻辑
+
+## 性能监控
+
+进程列表和整机指标共用同一份快照。手机保留本次连接最近 60 次采样，折线图按采样顺序排列。关闭自动刷新后可下拉刷新。协议已变更，电脑和手机需要同时更新。
+
+- 基础监控无需额外安装。点击 CPU 卡片的「展开」查看每个逻辑处理器的占用率和 Windows 报告的频率。平均频率只统计非零读数。
+- Windows x64 上，NVIDIA 驱动提供的 NVML 可补充整卡显存、核心频率、温度和功耗。按 PCI 地址匹配显卡。其他显卡保留系统提供的使用率。
+- CPU 温度和封装功耗可选。Intel 读取封装温度，AMD Zen 读取 Tctl 控制温度。功耗取两次封装能量读数的差值除以间隔。缺少权限、驱动或硬件不支持时隐藏相应读数。
+
+### 启用 CPU 温度和功耗（Windows x64）
+
+1. 安装 [PawnIO 官方签名版](https://pawnio.eu/)，使用默认安装目录。
+2. 下载 [PawnIO.Modules 官方签名模块](https://github.com/namazso/PawnIO.Modules/releases)，将 Intel 的 `IntelMSR.bin` 或 AMD Zen 的 `AMDFamily17.bin` 放入 `%ProgramFiles%\PawnIO\modules\`。
+3. 重启 kkwd 服务。启动日志中 `PawnIO=true` 表示模块已加载，`NVML=true` 表示显卡监控库已初始化。具体读数取决于硬件支持。
 
 ## 快速开始
 

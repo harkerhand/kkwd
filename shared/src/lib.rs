@@ -165,6 +165,9 @@ pub struct GpuInfo {
     pub total_memory: Option<u64>,
     /// 已用显存（字节）。
     pub used_memory: Option<u64>,
+    pub clock_mhz: Option<u32>,
+    pub temperature_c: Option<f32>,
+    pub power_w: Option<f32>,
 }
 
 /// 整机实时指标。
@@ -178,6 +181,9 @@ pub struct SystemStats {
     pub swap_used: u64,
     pub uptime_secs: u64,
     pub gpus: Vec<GpuInfo>,
+    pub per_core_mhz: Vec<u64>,
+    pub cpu_temperature_c: Option<f32>,
+    pub cpu_power_w: Option<f32>,
 }
 
 /// 单个进程的实时信息。
@@ -226,6 +232,7 @@ pub struct ProcessListResponse {
     pub seq: u64,
     pub timestamp_ms: u64,
     pub processes: std::sync::Arc<Vec<ProcessInfo>>,
+    pub system: SystemStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

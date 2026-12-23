@@ -27,6 +27,8 @@ pub struct Collector {
     sys: System,
     gpus: Option<Gpus>,
     users: Option<Users>,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    sensors: crate::sensors::Sensors,
     seq: u64,
 }
 
@@ -41,15 +43,19 @@ impl Collector {
             sys,
             gpus,
             users,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            sensors: crate::sensors::Sensors::default(),
             seq: 0,
         };
         collector.refresh();
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        collector.sensors.prime();
         Ok(collector)
     }
 
     fn refresh(&mut self) {
         self.sys
-            .refresh_cpu_specifics(CpuRefreshKind::nothing().with_usage());
+            .refresh_cpu_specifics(CpuRefreshKind::nothing().with_usage().with_frequency());
         self.sys
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram().with_swap());
         self.sys.refresh_processes_specifics(
@@ -69,6 +75,8 @@ impl Collector {
 
     /// 预热一次 CPU 采样，不生成快照。用于长时间空闲后的第一次请求。
     pub(crate) fn prime(&mut self) {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        self.sensors.prime();
         self.refresh();
     }
 
@@ -77,11 +85,15 @@ impl Collector {
         let sample_start = now_ms();
         self.refresh();
         self.seq += 1;
+        #[allow(unused_mut)]
+        let mut system = self.system_stats();
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        self.sensors.sample(&mut system, self.gpus.as_ref());
 
         Snapshot {
             seq: self.seq,
             timestamp_ms: now_ms(),
-            system: self.system_stats(),
+            system,
             processes: self.process_list(sample_start).into(),
         }
     }
@@ -119,6 +131,9 @@ impl Collector {
     fn system_stats(&self) -> SystemStats {
         SystemStats {
             cpu_usage: self.sys.global_cpu_usage(),
+            per_core_mhz: self.sys.cpus().iter().map(|cpu| cpu.frequency()).collect(),
+            cpu_temperature_c: None,
+            cpu_power_w: None,
             per_core_usage: self.sys.cpus().iter().map(|cpu| cpu.usage()).collect(),
             memory_total: self.sys.total_memory(),
             memory_used: self.sys.used_memory(),
@@ -135,7 +150,13 @@ impl Collector {
                             model: gpu.model().map(str::to_owned),
                             usage: gpu.usage(),
                             total_memory: gpu.total_memory(),
-                            used_memory: gpu.used_memory(),
+                            // Windows DXGI CurrentUsage 只统计调用进程，整卡用量由 NVML 填充。
+                            used_memory: if cfg!(windows) {
+                                None
+                            } else {
+                                gpu.used_memory()
+                            },
+                            ..Default::default()
                         })
                         .collect()
                 })

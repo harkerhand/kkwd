@@ -153,7 +153,7 @@ fun ProcessScreen(
 }
 
 @Composable
-private fun ProcessCard(
+internal fun ProcessCard(
     process: ProcessInfo,
     showExeSuffix: Boolean,
     favorite: Boolean,
@@ -215,104 +215,83 @@ internal fun BackButton(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun DetailsPage(
+internal fun ProcessDialog(
     state: MainUiState,
     selected: ProcessInfo?,
     viewModel: MainViewModel,
-    top: Dp,
-    bottom: Dp,
     backdrop: Backdrop?,
     onDismiss: () -> Unit,
 ) {
-    var pendingSingle by remember(selected) { mutableStateOf<Pair<ProcessInfo, KillAction>?>(null) }
-    val favorites = state.settings.favorites
-    val visible = if (selected != null) listOf(selected) else state.snapshot.filter {
-        (state.processFilter.showHidden || it.creationTime != 0L) && it.matchesFavorite(favorites)
-    }.sortedBy { it.pid }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = top + 12.dp, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+    // 收起动画结束前保留最后一帧内容。
+    var last by remember(state.currentServer?.token) { mutableStateOf<ProcessInfo?>(null) }
+    var pending by remember(selected) { mutableStateOf<KillAction?>(null) }
+    val original = selected ?: last
+    val live = original?.let { target ->
+        state.snapshot.find { it.pid == target.pid && it.creationTime == target.creationTime }
+    }
+    val running = live != null && state.connection == ConnectionState.Connected
+    androidx.compose.runtime.SideEffect {
+        if (live != null) last = live else if (last == null) last = selected
+    }
+    GlassDialog(
+        show = selected != null,
+        backdrop = backdrop,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
+        onDismissRequest = { if (pending != null) pending = null else onDismiss() },
+        onDismissFinished = { last = null },
     ) {
-        if (visible.isEmpty()) {
-            item { KkwdCard { Text("暂无运行中的收藏进程", color = MiuixTheme.colorScheme.onSurfaceVariantSummary) } }
-        }
-        items(visible, key = { "${it.pid}-${it.creationTime}" }) item@{ original ->
-            val live = if (selected == null) original else state.snapshot.find {
-                it.pid == original.pid && it.creationTime == original.creationTime
-            }
-            val process = live ?: original
-            val running = live != null && state.connection == ConnectionState.Connected
-            KkwdCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3)
-                    GlassIconButton(onClick = { viewModel.toggleFavorite(process) }) {
-                        val favorite = process.matchesFavorite(state.settings.favorites)
-                        Icon(MiuixIcons.Symbol.FavoritesFill.toImageVector(), if (favorite) "取消收藏" else "收藏",
-                            tint = if (favorite) FavoriteColor else MiuixTheme.colorScheme.onSurfaceVariantActions)
-                    }
+        val process = live ?: last ?: original ?: return@GlassDialog
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3)
+                GlassIconButton(onClick = { viewModel.toggleFavorite(process) }) {
+                    val favorite = process.matchesFavorite(state.settings.favorites)
+                    Icon(MiuixIcons.Symbol.FavoritesFill.toImageVector(), if (favorite) "取消收藏" else "收藏",
+                        tint = if (favorite) FavoriteColor else MiuixTheme.colorScheme.onSurfaceVariantActions)
                 }
-                InfoRow("PID", process.pid.toString())
-                InfoRow("状态", if (state.connection != ConnectionState.Connected) "未连接" else if (running) process.status else "进程已退出")
-                InfoRow("用户", process.user ?: "—")
-                InfoRow("CPU", formatPercent(process.cpuUsage))
-                InfoRow("内存", formatBytes(process.memory))
-                InfoRow("虚拟内存", formatBytes(process.virtualMemory))
-                InfoRow("运行时长", formatUptime(process.runTime))
-                InfoRow("启动时间", formatStartTime(process.startTime))
-                InfoRow("父进程", process.parentPid?.let { "PID $it" } ?: "—")
-                InfoRow("可执行文件", process.exe ?: "—")
-
             }
-            if (!running) return@item
+            InfoRow("PID", process.pid.toString())
+            InfoRow("状态", if (state.connection != ConnectionState.Connected) "未连接" else if (running) process.status else "进程已退出")
+            InfoRow("用户", process.user ?: "—")
+            InfoRow("CPU", formatPercent(process.cpuUsage))
+            InfoRow("内存", formatBytes(process.memory))
+            InfoRow("虚拟内存", formatBytes(process.virtualMemory))
+            InfoRow("运行时长", formatUptime(process.runTime))
+            InfoRow("启动时间", formatStartTime(process.startTime))
+            InfoRow("父进程", process.parentPid?.let { "PID $it" } ?: "—")
+            InfoRow("可执行文件", process.exe ?: "—")
+            if (!running) return@Column
             Spacer(Modifier.height(12.dp))
             if (process.creationTime == 0L) {
-                Text("无法验证进程身份，仅可查看", Modifier.padding(horizontal = 16.dp))
-                return@item
+                Text("无法验证进程身份，仅可查看")
+                return@Column
             }
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
-                    onClick = { pendingSingle = process to KillAction.Stop },
-                    modifier = Modifier.weight(1f),
-                    role = GlassDialogButtonRole.Primary,
-                ) {
-                    Text("优雅结束")
-                }
-                GlassDialogButton(
-                    onClick = { pendingSingle = process to KillAction.Kill },
-                    modifier = Modifier.weight(1f),
-                    role = GlassDialogButtonRole.Destructive,
-                ) {
-                    Text("强制结束")
+            val action = pending
+            if (action != null) {
+                Text(if (action == KillAction.Kill) "确定强制结束该进程？未保存的数据可能丢失。" else "确定请求该进程退出？")
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (action == null) {
+                    GlassDialogButton(onClick = { pending = KillAction.Stop }, modifier = Modifier.weight(1f),
+                        role = GlassDialogButtonRole.Primary) { Text("优雅结束") }
+                    GlassDialogButton(onClick = { pending = KillAction.Kill }, modifier = Modifier.weight(1f),
+                        role = GlassDialogButtonRole.Destructive) { Text("强制结束") }
+                } else {
+                    GlassDialogButton(onClick = { pending = null }, modifier = Modifier.weight(1f)) { Text("取消") }
+                    GlassDialogButton(
+                        onClick = {
+                            onDismiss()
+                            if (action == KillAction.Kill) viewModel.killProcess(process) else viewModel.stopProcess(process)
+                        },
+                        modifier = Modifier.weight(1f),
+                        role = if (action == KillAction.Kill) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
+                    ) { Text(if (action == KillAction.Kill) "强制结束" else "确认结束") }
                 }
             }
         }
     }
-    val single = pendingSingle
-    ConfirmDialog(
-        backdrop = backdrop,
-        show = single != null,
-        title = when (single?.second) {
-            KillAction.Stop -> "优雅结束进程"
-            KillAction.Kill -> "强制结束进程"
-            null -> ""
-        },
-        summary = single?.let { (process, _) ->
-            "确定要结束 “${process.name}”（PID ${process.pid}）吗？"
-        }.orEmpty(),
-        confirmText = if (single?.second == KillAction.Kill) "强制结束" else "结束",
-        destructive = single?.second == KillAction.Kill,
-        onConfirm = {
-            single?.let { (process, action) ->
-                if (selected != null) onDismiss()
-                when (action) {
-                    KillAction.Stop -> viewModel.stopProcess(process)
-                    KillAction.Kill -> viewModel.killProcess(process)
-                }
-            }
-        },
-        onDismiss = { pendingSingle = null },
-    )
 }
 
 @Composable

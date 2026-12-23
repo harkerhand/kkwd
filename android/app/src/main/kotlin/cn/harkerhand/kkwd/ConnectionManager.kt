@@ -3,6 +3,7 @@ package cn.harkerhand.kkwd
 import cn.harkerhand.kkwd.protocol.KkwdClient
 import cn.harkerhand.kkwd.protocol.Request
 import cn.harkerhand.kkwd.protocol.Response
+import cn.harkerhand.kkwd.protocol.SystemResponse
 import java.io.Closeable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -56,6 +57,7 @@ internal class ConnectionManager(
                 connection = if (next == null) ConnectionState.Disconnected else ConnectionState.Connecting,
                 connectionError = null,
                 serverInfo = state.serverInfo.takeIf { keep },
+                samples = emptyList(),
                 processLoading = next != null && !keep,
                 refreshing = false,
             ).withSnapshot(if (keep) state.snapshot else emptyList())
@@ -81,7 +83,7 @@ internal class ConnectionManager(
                 }
                 val info = (client.exchange(Request.ServerInfo) as Response.ServerInfo).info
                 commands = queue
-                update { it.copy(connection = ConnectionState.Connected, serverInfo = info, connectionError = null) }
+                update { it.copy(connection = ConnectionState.Connected, serverInfo = info, connectionError = null, samples = emptyList()) }
                 if (visible) queue.trySend(Request.Processes)
                 while (currentCoroutineContext().isActive) {
                     val polling = visible && auto
@@ -102,7 +104,15 @@ internal class ConnectionManager(
                     }
                     when (response) {
                         is Response.Processes -> update {
-                            it.withSnapshot(response.processes.processes).copy(processLoading = false, refreshing = false)
+                            val page = response.processes
+                            val sample = SystemResponse(page.seq, page.timestampMs, page.system)
+                            val history = when {
+                                it.samples.lastOrNull()?.seq == page.seq -> it.samples
+                                else -> (it.samples + sample).takeLast(60)
+                            }
+                            it.withSnapshot(page.processes).copy(
+                                samples = history, processLoading = false, refreshing = false,
+                            )
                         }
                         is Response.Action -> {
                             message(response.result.message)
