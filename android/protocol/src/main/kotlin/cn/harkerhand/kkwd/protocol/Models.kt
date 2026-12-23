@@ -118,15 +118,6 @@ data class ProcessListResponse(
     val system: SystemStats = SystemStats(),
 )
 
-/** 客户端排序字段。 */
-enum class SortKey {
-    Pid,
-    Name,
-    Cpu,
-    Memory,
-    StartTime,
-    RunTime,
-}
 
 /** 排序方向。 */
 enum class SortOrder {

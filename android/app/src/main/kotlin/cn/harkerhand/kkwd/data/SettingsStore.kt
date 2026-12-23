@@ -9,6 +9,8 @@
 package cn.harkerhand.kkwd.data
 
 import android.content.Context
+import cn.harkerhand.kkwd.SortKey
+import cn.harkerhand.kkwd.protocol.SortOrder
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -42,6 +44,9 @@ data class AppSettings(
     val refreshIntervalMs: Long = 1000,
     /** 收藏的可执行文件名关键词，包含匹配并置顶。 */
     val favorites: List<String> = emptyList(),
+    val sort: SortKey = SortKey.Smart,
+    val order: SortOrder = SortOrder.Desc,
+    val hideSystemProcesses: Boolean = false,
     val showExeSuffix: Boolean = false,
 ) {
     val selectedServer: StoredServer?
@@ -88,6 +93,9 @@ class SettingsRepository(private val context: Context) {
             .put("autoRefresh", settings.autoRefresh)
             .put("refreshIntervalMs", settings.refreshIntervalMs)
             .put("favorites", favorites)
+            .put("sort", settings.sort.name)
+            .put("order", settings.order.name)
+            .put("hideSystemProcesses", settings.hideSystemProcesses)
             .put("showExeSuffix", settings.showExeSuffix)
             .toString()
     }
@@ -136,6 +144,9 @@ class SettingsRepository(private val context: Context) {
             refreshIntervalMs = root.optLong("refreshIntervalMs", 1000)
                 .coerceIn(500L, 10_000L),
             favorites = favorites,
+            sort = SortKey.entries.find { it.name == root.optString("sort") } ?: SortKey.Smart,
+            order = SortOrder.entries.find { it.name == root.optString("order") } ?: SortOrder.Desc,
+            hideSystemProcesses = root.optBoolean("hideSystemProcesses", false),
             showExeSuffix = root.optBoolean("showExeSuffix", false),
         )
     }.getOrElse { AppSettings() }

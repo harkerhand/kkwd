@@ -12,7 +12,6 @@ import cn.harkerhand.kkwd.protocol.ProcessId
 import cn.harkerhand.kkwd.protocol.Request
 import cn.harkerhand.kkwd.protocol.ServerInfo
 import cn.harkerhand.kkwd.protocol.SystemResponse
-import cn.harkerhand.kkwd.protocol.SortKey
 import cn.harkerhand.kkwd.protocol.SortOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,10 +27,12 @@ enum class ConnectionState {
     Connected,
 }
 
+enum class SortKey { Smart, Cpu, Memory, Name, Pid, RunTime }
+
 data class ProcessFilter(
     val search: String = "",
     val showHidden: Boolean = false,
-    val sort: SortKey = SortKey.Cpu,
+    val sort: SortKey = SortKey.Smart,
     val order: SortOrder = SortOrder.Desc,
 )
 
@@ -43,6 +44,9 @@ data class MainUiState(
     val serverInfo: ServerInfo? = null,
     val samples: List<SystemResponse> = emptyList(),
     val processes: List<ProcessInfo> = emptyList(),
+    val smartRanks: Map<ProcessId, Int> = emptyMap(),
+    val rankingPaused: Boolean = false,
+    val groups: ProcessGroups = ProcessGroups(),
     val snapshot: List<ProcessInfo> = emptyList(),
     val processFilter: ProcessFilter = ProcessFilter(),
     val processLoading: Boolean = false,
@@ -65,6 +69,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val messages = _messages.asSharedFlow()
 
     private val connection = ConnectionManager(viewModelScope, { _uiState.update(it) }, ::emitMessage)
+    internal val processIcons = ProcessIcons(application.cacheDir, connection)
     private var active = false
     private val settings get() = _uiState.value.settings
 
@@ -76,7 +81,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 emitMessage("无法清理本地设置，请检查存储空间")
             }
             repository.settings.collect { next ->
-                _uiState.update { it.copy(loadingSettings = false, settings = next).withSnapshot() }
+                _uiState.update { state ->
+                    val initial = if (state.loadingSettings) {
+                        state.processFilter.copy(sort = next.sort, order = next.order)
+                    } else state.processFilter
+                    state.copy(loadingSettings = false, settings = next, processFilter = initial).withSnapshot()
+                }
                 connection.configure(next.autoRefresh, next.refreshIntervalMs)
                 if (active) connection.select(_uiState.value.currentServer?.token)
             }
@@ -189,6 +199,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(processFilter = next, processListResetToken = it.processListResetToken + 1).withSnapshot()
     }
 
+    fun setHideSystemProcesses(hide: Boolean) {
+        viewModelScope.launch {
+            repository.update { it.copy(hideSystemProcesses = hide) }
+        }
+    }
+
     fun setShowExeSuffix(show: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.update { it.copy(showExeSuffix = show) }
@@ -197,7 +213,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setShowHidden(show: Boolean) = filter(_uiState.value.processFilter.copy(showHidden = show))
 
+    fun pauseRanking(paused: Boolean) = _uiState.update {
+        if (it.rankingPaused == paused) it
+        else if (paused) it.copy(rankingPaused = true)
+        else it.copy(rankingPaused = false).withSnapshot()
+    }
+
+    private fun applySort(next: ProcessFilter) {
+        filter(next)
+        viewModelScope.launch {
+            repository.update { it.copy(sort = next.sort, order = next.order) }
+        }
+    }
+
     fun setSort(sort: SortKey) {
+        if (sort == SortKey.Smart && _uiState.value.processFilter.sort == sort) return
         val filter = _uiState.value.processFilter
         val next = if (filter.sort == sort) {
             filter.copy(order = filter.order.opposite())
@@ -208,12 +238,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             filter.copy(sort = sort, order = defaultOrder)
         }
-        filter(next)
+        applySort(next)
     }
 
     fun toggleOrder() {
         val current = _uiState.value.processFilter
-        filter(current.copy(order = current.order.opposite()))
+        applySort(current.copy(order = current.order.opposite()))
     }
 
     private fun editFavorites(change: (List<String>) -> List<String>) {
@@ -252,7 +282,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         connection.submit(request)
     }
-    private val ProcessInfo.identity get() = ProcessId(pid, creationTime)
 
     private fun emitMessage(text: String) {
         _messages.tryEmit(text)

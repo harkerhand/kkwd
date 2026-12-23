@@ -20,7 +20,11 @@ import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
 import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.SortOrder
+import cn.harkerhand.kkwd.SortKey
 import cn.harkerhand.kkwd.withSnapshot
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.*
@@ -41,6 +45,13 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
     val results = rememberLazyListState()
+    var touching by remember { mutableStateOf(false) }
+    val interacting = touching || selected != null || list.isScrollInProgress || results.isScrollInProgress
+    LaunchedEffect(interacting) {
+        if (!interacting) delay(1000)
+        viewModel.pauseRanking(interacting)
+    }
+    DisposableEffect(viewModel) { onDispose { viewModel.pauseRanking(false) } }
     val performance = rememberLazyListState()
     var perCore by rememberSaveable { mutableStateOf(true) }
     val performanceScroll = MiuixScrollBehavior(rememberTopAppBarState())
@@ -62,7 +73,19 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
         selected = process
     }
     Scaffold(contentWindowInsets = WindowInsets(0)) { _ ->
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().pointerInput(tab) {
+        if (tab != 0) return@pointerInput
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    touching = event.changes.any { it.pressed }
+                }
+            }
+        } finally {
+            touching = false
+        }
+    }) {
         val depth by animateFloatAsState(if (servers) 1f else 0f, tween(340), label = "serverDepth")
         AnimatedContent(
             targetState = tab,
@@ -201,9 +224,13 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                 })
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            GlassPopupItem(text = "降序", selected = state.processFilter.order == SortOrder.Desc,
-                onClick = { viewModel.toggleOrder(); sorting = false })
+            if (state.processFilter.sort != SortKey.Smart) {
+                GlassPopupItem(text = "降序", selected = state.processFilter.order == SortOrder.Desc,
+                    onClick = { viewModel.toggleOrder(); sorting = false })
+            }
             SwitchRow("显示 .exe 后缀", checked = state.settings.showExeSuffix, onCheckedChange = viewModel::setShowExeSuffix)
+            SwitchRow("隐藏系统进程", checked = state.settings.hideSystemProcesses,
+                onCheckedChange = viewModel::setHideSystemProcesses)
             SwitchRow("显示隐藏", checked = state.processFilter.showHidden, onCheckedChange = viewModel::setShowHidden)
         }
         AnimatedVisibility(

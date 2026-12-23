@@ -5,8 +5,14 @@ package cn.harkerhand.kkwd.ui
 import top.yukonga.miuix.kmp.glass.*
 import top.yukonga.miuix.kmp.blur.*
 
-import androidx.compose.runtime.key
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import cn.harkerhand.kkwd.ProcessIcons
+import androidx.compose.ui.draw.rotate
+import cn.harkerhand.kkwd.identity
+import cn.harkerhand.kkwd.protocol.ProcessId
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,9 +54,11 @@ import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
 import cn.harkerhand.kkwd.MainViewModel
 import cn.harkerhand.kkwd.matchesFavorite
+import cn.harkerhand.kkwd.matchesQuery
+import cn.harkerhand.kkwd.isServiceHost
 import cn.harkerhand.kkwd.protocol.KillAction
 import cn.harkerhand.kkwd.protocol.ProcessInfo
-import cn.harkerhand.kkwd.protocol.SortKey
+import cn.harkerhand.kkwd.SortKey
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -71,12 +79,22 @@ private val DangerColor = Color(0xFFE94634)
 private val FavoriteColor = Color(0xFFFFB300)
 
 internal val sortLabels: List<Pair<SortKey, String>> = listOf(
+    SortKey.Smart to "智能排序",
     SortKey.Cpu to "CPU",
     SortKey.Memory to "内存",
     SortKey.Name to "名称",
     SortKey.Pid to "PID",
     SortKey.RunTime to "运行时长",
 )
+
+private data class ProcessRow(
+    val process: ProcessInfo,
+    val count: Int = 1,
+    val expanded: Boolean = false,
+    val member: Boolean = false,
+) {
+    val key = "${if (member) "member" else "row"}:${process.pid}:${process.creationTime}"
+}
 
 @Composable
 fun ProcessScreen(
@@ -89,6 +107,27 @@ fun ProcessScreen(
     onOpen: (ProcessInfo) -> Unit,
     searching: Boolean,
 ) {
+    var expanded by remember(state.currentServer?.token) { mutableStateOf(emptySet<ProcessId>()) }
+    val families = state.groups.members
+    LaunchedEffect(families.keys) {
+        if (expanded.isNotEmpty()) expanded = expanded.intersect(families.keys)
+    }
+    val query = state.processFilter.search.trim()
+    val rows = remember(state.processes, families, expanded, query) {
+        buildList {
+            for (process in state.processes) {
+                val members = families[process.identity]
+                if (members != null && query.isNotEmpty() && !process.matchesQuery(query)) {
+                    // 按服务名搜索时直接定位到对应 PID，避免在几十个宿主里二次查找。
+                    members.filter { it.matchesQuery(query) }.forEach { add(ProcessRow(it)) }
+                    continue
+                }
+                val open = members != null && process.identity in expanded
+                add(ProcessRow(process, members?.size ?: 1, open))
+                if (open) members.forEach { add(ProcessRow(it, member = true)) }
+            }
+        }
+    }
     val pullState = rememberPullToRefreshState()
     val padding = PaddingValues(top = topClearance + 6.dp, bottom = bottomClearance)
     var previousReset by remember { mutableStateOf(state.processListResetToken) }
@@ -97,6 +136,16 @@ fun ProcessScreen(
             previousReset = state.processListResetToken
             listState.scrollToItem(0)
         }
+    }
+    // 位于顶部时保持第一行可见，避免 Compose 跟随被重新排名的旧首项。
+    val firstKey = rows.firstOrNull()?.key
+    var previousFirst by remember { mutableStateOf(firstKey) }
+    LaunchedEffect(firstKey) {
+        if (previousFirst != firstKey && !listState.isScrollInProgress &&
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+            listState.requestScrollToItem(0)
+        }
+        previousFirst = firstKey
     }
     PullToRefresh(
         isRefreshing = state.refreshing,
@@ -132,18 +181,26 @@ fun ProcessScreen(
                 }
 
                 else -> {
-                    // 外层按排名定位，避免自动重排时滚动位置跟着 PID 跳动。
-                    // 内层绑定进程身份，行被替换时取消原进程的按压手势。
-                    items(state.processes) { process ->
-                        key(process.pid, process.creationTime) {
-                            ProcessCard(
-                                process = process,
-                                showExeSuffix = state.settings.showExeSuffix,
-                                favorite = process.matchesFavorite(state.settings.favorites),
-                                onClick = { if (state.connection == ConnectionState.Connected) onOpen(process) },
-                                onLongPress = { viewModel.toggleFavorite(process) },
-                            )
-                        }
+                    items(rows, key = { it.key }) { row ->
+                        val process = row.process
+                        ProcessCard(
+                            row = row,
+                            icons = viewModel.processIcons,
+                            server = state.currentServer?.token,
+                            ready = state.connection == ConnectionState.Connected && state.samples.isNotEmpty(),
+                            modifier = if (row.member) Modifier.animateItem(placementSpec = null) else Modifier,
+                            showExeSuffix = state.settings.showExeSuffix,
+                            favorite = process.matchesFavorite(state.settings.favorites),
+                            onClick = {
+                                if (row.count > 1) {
+                                    val id = process.identity
+                                    expanded = if (row.expanded) expanded - id else expanded + id
+                                } else if (state.connection == ConnectionState.Connected) {
+                                    onOpen(process)
+                                }
+                            },
+                            onLongPress = { viewModel.toggleFavorite(process) },
+                        )
                     }
                 }
             }
@@ -153,33 +210,65 @@ fun ProcessScreen(
 }
 
 @Composable
-internal fun ProcessCard(
-    process: ProcessInfo,
+private fun ProcessIcon(process: ProcessInfo, icons: ProcessIcons, server: String?, ready: Boolean, size: Dp) {
+    var bitmap by remember(server, process.exe) {
+        mutableStateOf(server?.let { icons.peek(it, process) })
+    }
+    LaunchedEffect(server, process.exe, process.pid, process.creationTime, ready) {
+        if (server != null) bitmap = icons.load(server, process, ready)
+    }
+    val image = bitmap
+    if (image != null) {
+        Image(image.asImageBitmap(), null, Modifier.size(size))
+    } else {
+        Box(Modifier.size(size).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.09f),
+            RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+            Text((process.displayName ?: process.name).take(1).uppercase(), color = MiuixTheme.colorScheme.primary,
+                style = MiuixTheme.textStyles.headline1)
+        }
+    }
+    Spacer(Modifier.width(12.dp))
+}
+
+@Composable
+private fun ProcessCard(
+    row: ProcessRow,
+    icons: ProcessIcons,
+    server: String?,
+    ready: Boolean,
+    modifier: Modifier,
     showExeSuffix: Boolean,
     favorite: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val process = row.process
+    val summary = row.count > 1
+    val subtitle = if (summary) "${row.count} 个进程" else "PID ${process.pid}"
     val cpuColor = when {
         process.cpuUsage >= 80f -> DangerColor
         process.cpuUsage >= 40f -> WarningColor
         else -> MiuixTheme.colorScheme.primary
     }
 
-    val name = when {
+    val name = process.displayName ?: when {
         process.name.isBlank() -> "(未命名)"
         !showExeSuffix && process.name.length > 4 && process.name.endsWith(".exe", ignoreCase = true) ->
             process.name.dropLast(4)
         else -> process.name
     }
     GlassCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(
+            start = if (row.member) 32.dp else 12.dp, end = 12.dp,
+            bottom = if (row.expanded || row.member) 6.dp else 12.dp,
+        ),
         insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         showIndication = true,
         onClick = onClick,
         onLongPress = onLongPress,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            ProcessIcon(process, icons, server, ready, if (row.member) 28.dp else 36.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (favorite) {
@@ -189,7 +278,9 @@ internal fun ProcessCard(
                     Text(name, fontWeight = FontWeight(550), style = MiuixTheme.textStyles.headline1,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(listOfNotNull("PID ${process.pid}", process.user?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                Text(listOfNotNull(subtitle,
+                    process.name.takeIf { showExeSuffix && process.displayName != null && it != name },
+                    process.user?.takeIf { it.isNotBlank() }).joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -201,8 +292,15 @@ internal fun ProcessCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
             Spacer(Modifier.width(8.dp))
-            Icon(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(14.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+            val angle by animateFloatAsState(if (row.expanded) 90f else 0f, label = "expandGroup")
+            Icon(MiuixIcons.Symbol.ChevronForward.toImageVector(),
+                when {
+                    row.expanded -> "收起进程"
+                    summary -> "展开进程"
+                    else -> null
+                },
+                Modifier.size(14.dp).rotate(angle), tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+
         }
     }
 }
@@ -244,13 +342,18 @@ internal fun ProcessDialog(
         val process = live ?: last ?: original ?: return@GlassDialog
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3)
+                ProcessIcon(process, viewModel.processIcons, state.currentServer?.token,
+                    running && state.samples.isNotEmpty(), 36.dp)
+                Text(process.displayName ?: process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 GlassIconButton(onClick = { viewModel.toggleFavorite(process) }) {
                     val favorite = process.matchesFavorite(state.settings.favorites)
                     Icon(MiuixIcons.Symbol.FavoritesFill.toImageVector(), if (favorite) "取消收藏" else "收藏",
                         tint = if (favorite) FavoriteColor else MiuixTheme.colorScheme.onSurfaceVariantActions)
                 }
             }
+            InfoRow("进程名", process.name)
+            if (process.isServiceHost) process.displayName?.let { InfoRow("托管服务", it) }
             InfoRow("PID", process.pid.toString())
             InfoRow("状态", if (state.connection != ConnectionState.Connected) "未连接" else if (running) process.status else "进程已退出")
             InfoRow("用户", process.user ?: "—")
