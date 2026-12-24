@@ -8,7 +8,7 @@ Miuix（HyperOS / MIUI 风格）Android 客户端，通过局域网连接 Window
 - **进程详情**：长字段单行显示，可横向滚动查看；结束操作并排显示
 - **收藏**：长按进程或点击详情页的收藏按钮，包含匹配的进程置顶；搜索、排序后列表回到顶部
 - **切换动画**：进程 / 设置标签切换使用横向滑动过渡
-- **扫码配对**：CameraX + ZXing 扫码；二维码包含电脑全部局域网地址
+- **配对** 支持扫描电脑端二维码或粘贴配对令牌。
 - **连接测试**：扫码后逐个执行 Noise 握手 + ServerInfo 请求，展示每个地址的可连接状态，由用户选择
 - **设置**：电脑主机名 / 系统版本与连接状态、多服务器切换、扫码添加 / 移除配对、修改服务器地址与端口、自动刷新开关与间隔；小屏可滚动查看全部条目
 - **弹窗**：使用 Miuix GlassDialog，从底部弹出
@@ -60,10 +60,10 @@ JNI 只暴露三个函数：
 
 连接句柄保存在 Rust 侧的全局表里；同一句柄上的请求由互斥锁串行化。
 
-### 扫码配对流程
+### 配对流程
 
 1. 电脑执行 `kkwd pair`，枚举所有可用局域网地址，打印每个地址的 `kkwd_` 令牌，并在终端显示内容为 `kkwdb_` 多地址配对包的二维码。
-2. App 用 CameraX 预览、ZXing 解码（设置 `ALSO_INVERTED`，兼容深色/浅色终端），不依赖 Google Play 服务。
+2. 用 CameraX 和 ZXing 扫描二维码，或在「输入配对令牌」中粘贴令牌。
 3. App 解析配对包，为每个地址重新生成标准 `kkwd_` 令牌。
 4. 对每个地址执行完整的 Noise 握手并请求 `ServerInfo`，展示“可连接 / 无法连接”及服务器名称。
 5. 用户选择地址后保存令牌；之后可在设置中修改主机 / 端口，密钥保持不变，令牌会重新编码。
@@ -149,7 +149,7 @@ KEY_PASSWORD=******
 - `compileSdk` 使用 AGP 9 的新 DSL：`release(37) { minorApiLevel = 2 }`；依赖（Compose 1.12、AndroidX、Miuix）要求 API 37。
 - `:app:cargoNdkBuild` 任务在 `preBuild` 前执行，把 `.so` 输出到 `app/build/rustJniLibs/`，再作为 `jniLibs` 源目录打包。
 - R8 通过 `proguard-rules.pro` 保留 `NativeKkwdClient` 类名和三个 native 方法名。
-- 扫码使用 `androidx.camera` + `com.google.zxing:core`，不引入 GMS / ML Kit；配对只支持扫码，没有相机或拒绝权限时无法完成首次配对。
+- 扫码使用 `androidx.camera` + `com.google.zxing:core`，不引入 GMS / ML Kit。文本配对无需相机权限。
 
 ## 测试
 
@@ -172,12 +172,10 @@ KEY_PASSWORD=******
 - 配对令牌等同于管理员口令，由 Android Keystore 管理的 AES-GCM 密钥加密后保存在应用私有 DataStore 中；界面不展示完整令牌。
 - `allowBackup=false`，并通过 `data_extraction_rules.xml` 排除云备份与设备迁移。
 - 传输层由 Noise `NKpsk2` 加密并认证，客户端每次连接生成临时 X25519 密钥。
-- 令牌以明文存储于应用私有目录，未使用 Android Keystore 二次加密；已 root 设备上不保证安全。
 - 所有客户端共享同一个 PSK，服务端没有按设备区分权限。
 
 ## 已知限制
 
 - 仅支持 64 位 ABI 与 Android 8.0+。
-- 配对只支持扫码；没有相机或拒绝权限时无法添加新服务器。
 - 进程操作依赖 Windows 服务端实现：`stop` 仅对带顶层窗口的 GUI 进程有效。
 - Miuix 仍处于实验阶段，升级版本时 API 可能变化。
