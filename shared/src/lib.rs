@@ -152,6 +152,7 @@ pub struct ServerInfo {
     pub started_at_ms: u64,
     pub memory_description: String,
     pub gpu_models: Vec<String>,
+    pub iperf3_enabled: bool,
 }
 
 /// 单块 GPU 的实时信息。
@@ -290,6 +291,8 @@ pub enum Request {
     Ping,
     /// 按最近一次进程快照取图标，每批最多 8 项。
     Icons(Vec<ProcessId>),
+    /// 专用控制连接，参数只能是性能页返回的本机网卡 IP。
+    SpeedTest(String),
 }
 
 /// 服务端响应。
@@ -304,4 +307,5 @@ pub enum Response {
     Error(String),
     /// 与请求顺序一致，空字节串表示无法提取。
     Icons(Vec<Vec<u8>>),
+    SpeedTest(u16),
 }

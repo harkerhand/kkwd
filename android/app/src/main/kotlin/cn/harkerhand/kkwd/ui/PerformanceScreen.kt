@@ -1,6 +1,17 @@
 package cn.harkerhand.kkwd.ui
 
 import androidx.compose.foundation.background
+import cn.harkerhand.kkwd.Direction
+import cn.harkerhand.kkwd.measureNetwork
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -49,8 +60,10 @@ internal fun PerformanceScreen(
     scroll: ScrollBehavior,
     list: LazyListState,
     perCore: Boolean,
+    backdrop: Backdrop?,
     onModeChange: (Boolean) -> Unit,
 ) {
+    var target by remember(state.currentServer?.token) { mutableStateOf<NetworkInfo?>(null) }
     val connected = state.connection == ConnectionState.Connected
     val stats = state.samples.lastOrNull()?.system
     val padding = PaddingValues(top = top + 6.dp, bottom = bottom)
@@ -123,16 +136,17 @@ internal fun PerformanceScreen(
                 }
                 stats.networks.forEach { network ->
                     item("network-${network.mac}-${network.name}") {
-                        NetworkCard(network, state.samples)
+                        NetworkCard(network, state.samples) { target = network }
                     }
                 }
             }
         }
     }
+    SpeedTestDialog(state, target, backdrop) { target = null }
 }
 
 @Composable
-private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
+private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>, onTest: () -> Unit) {
     val download = MiuixTheme.colorScheme.primary
     val upload = Color(0xFF0CA482)
     val history = remember(samples, network.name, network.mac) {
@@ -143,12 +157,11 @@ private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
     val peak = history.maxOfOrNull { maxOf(it.downloadBps ?: 0L, it.uploadBps ?: 0L) } ?: 0L
     // 两个方向共用同一纵轴，以 2 的幂向上取整，避免轻微波动时反复缩放。
     val scale = if (peak <= 1024L) 1024L else java.lang.Long.highestOneBit(peak - 1) * 2
-    KkwdCard(Modifier.padding(bottom = 12.dp)) {
-        Text(network.name, style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (network.model.isNotBlank() && network.model != network.name) {
-            Text(network.model, style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    MetricCard(network.name, network.model.takeIf { it != network.name }, null, download, action = {
+        GlassIconButton(onClick = onTest) {
+            Icon(MiuixIcons.Symbol.ConnectionSpeed.toImageVector(), "局域网测速", Modifier.size(24.dp))
         }
+    }) {
         Text(
             "IP  ${network.ip ?: "—"}    MAC  ${network.mac.uppercase(Locale.ROOT)}",
             modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
@@ -169,6 +182,102 @@ private fun NetworkCard(network: NetworkInfo, samples: List<SystemResponse>) {
             secondary = history.map { (it.uploadBps ?: 0L) * 100f / scale },
             secondaryColor = upload,
         )
+    }
+}
+
+@Composable
+private fun SpeedTestDialog(
+    state: MainUiState,
+    target: NetworkInfo?,
+    backdrop: Backdrop?,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val token = state.currentServer?.token
+    val ip = target?.ip
+    val live = state.samples.lastOrNull()?.system?.networks?.any {
+        it.mac == target?.mac && it.name == target.name && it.ip == ip
+    } == true
+    val unavailable = when {
+        token == null || state.connection != ConnectionState.Connected -> "电脑未连接"
+        state.serverInfo?.iperf3Enabled != true -> "请在电脑的 kkwd/config.toml 中配置 iperf3.exe 路径并重启服务。"
+        ip == null || !live -> "网卡地址不可用，请刷新后重试"
+        else -> null
+    }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var download by remember { mutableStateOf<Double?>(null) }
+    var upload by remember { mutableStateOf<Double?>(null) }
+    var stage by remember { mutableStateOf("") }
+    var failure by remember { mutableStateOf<String?>(null) }
+    fun close() {
+        job?.cancel()
+        onClose()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
+    LaunchedEffect(unavailable, target) {
+        if (unavailable != null || target == null) job?.cancel()
+        if (target != null) {
+            download = null
+            upload = null
+            failure = null
+        }
+    }
+    GlassDialog(
+        show = target != null,
+        backdrop = backdrop,
+        title = "局域网测速",
+        summary = listOfNotNull(target?.name, ip).joinToString(" · "),
+        onDismissRequest = ::close,
+        largeScreen = false,
+        outsideMargin = androidx.compose.ui.unit.DpSize(12.dp, 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (unavailable == null) {
+                Text(if (job != null) stage else "以手机为准，下载和上传各测 5 秒。测速会占用网络带宽。",
+                    style = MiuixTheme.textStyles.body2)
+                InfoRow("下载", download?.let { "%.1f Mbps".us(it) } ?: "—")
+                InfoRow("上传", upload?.let { "%.1f Mbps".us(it) } ?: "—")
+            }
+            (unavailable ?: failure)?.let {
+                Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassDialogButton(onClick = ::close, modifier = Modifier.weight(1f)) {
+                    Text(if (job != null) "停止测速" else "关闭")
+                }
+                if (unavailable == null && job == null && token != null && ip != null) {
+                    GlassDialogButton(
+                        modifier = Modifier.weight(1f),
+                        role = GlassDialogButtonRole.Primary,
+                        onClick = {
+                            download = null
+                            upload = null
+                            failure = null
+                            stage = "正在连接电脑…"
+                            job = scope.launch {
+                                try {
+                                    measureNetwork(token, ip) { direction, speed ->
+                                        if (direction == Direction.Download) {
+                                            stage = "正在测试下载速度…"
+                                            download = speed
+                                        } else {
+                                            stage = "正在测试上传速度…"
+                                            upload = speed
+                                        }
+                                    }
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (error: Exception) {
+                                    failure = error.message ?: "测速失败"
+                                } finally {
+                                    job = null
+                                }
+                            }
+                        },
+                    ) { Text(if (download == null) "开始测速" else "重新测速") }
+                }
+            }
+        }
     }
 }
 

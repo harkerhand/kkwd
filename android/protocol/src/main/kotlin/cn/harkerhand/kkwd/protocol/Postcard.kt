@@ -280,6 +280,10 @@ internal fun encodeRequest(request: Request): ByteArray = PostcardWriter().apply
             request.request.targets.forEach { writeTarget(it) }
         }
         Request.Ping -> writeU32(6)
+        is Request.SpeedTest -> {
+            writeU32(8)
+            writeString(request.ip)
+        }
         is Request.Icons -> {
             require(request.targets.size in 1..8)
             writeU32(7)
@@ -312,6 +316,11 @@ internal fun decodeResponse(bytes: ByteArray): Response {
                 reader.readBytes(length)
             })
         }
+        8L -> {
+            val port = reader.readU32()
+            if (port !in 1L..65535L) throw KkwdProtocolException("测速端口无效")
+            Response.SpeedTest(port.toInt())
+        }
         else -> throw KkwdProtocolException("未知的响应类型: $variant")
     }
     reader.ensureEnd()
@@ -330,6 +339,7 @@ private fun PostcardReader.readServerInfo(): ServerInfo = ServerInfo(
     startedAtMs = readU64(),
     memoryDescription = readString(),
     gpuModels = readList { readString() },
+    iperf3Enabled = readBool(),
 )
 
 private fun PostcardReader.readSystemResponse(): SystemResponse = SystemResponse(

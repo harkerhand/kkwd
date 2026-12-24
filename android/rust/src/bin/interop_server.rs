@@ -130,6 +130,7 @@ fn handle_request(request: Request) -> Response {
             Response::Batch(BatchResponse { results })
         }
         Request::Ping => Response::Pong,
+        Request::SpeedTest(_) => Response::SpeedTest(5201),
         Request::Icons(ids) => Response::Icons(
             ids.into_iter()
                 .map(|id| match (id.pid, id.creation_time) {
@@ -154,6 +155,7 @@ fn sample_server_info() -> ServerInfo {
         interval_ms: 1000,
         started_at_ms: 1_699_000_000_000,
         memory_description: "DDR5 6000 MT/s 16 GB × 2".to_owned(),
+        iperf3_enabled: true,
         gpu_models: vec!["Test GPU".to_owned()],
     }
 }

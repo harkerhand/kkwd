@@ -82,6 +82,7 @@ impl Performance {
             interval_ms: MIN_SAMPLE_INTERVAL_MS,
             started_at_ms,
             memory_description: crate::memory::description(self.sys.total_memory()),
+            iperf3_enabled: false,
             gpu_models: self
                 .gpus
                 .iter()

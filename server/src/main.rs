@@ -18,6 +18,7 @@ mod sensors;
 mod config;
 mod daemon;
 mod icons;
+mod iperf;
 mod logging;
 mod memory;
 mod network;
@@ -131,8 +132,10 @@ fn run_foreground(config_path: &Path) -> Result<()> {
 
     // 不做后台定时采样：采样线程只在收到手机的快照请求时才刷新 sysinfo。
     let started_at_ms = collector::now_ms();
-    let (samplers, info) = spawn_sampler(started_at_ms)?;
-    let state = Arc::new(ServerState { samplers, info });
+    let (samplers, mut info) = spawn_sampler(started_at_ms)?;
+    let iperf = iperf::Launcher::configured(&config.iperf3, config.server.port);
+    info.iperf3_enabled = iperf.is_some();
+    let state = Arc::new(ServerState { samplers, info, iperf });
 
     print_banner(&config, config_path, &pid_file, &state.info);
 

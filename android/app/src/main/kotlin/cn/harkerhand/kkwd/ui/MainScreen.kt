@@ -162,7 +162,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
                     when (page) {
                         0 -> ProcessScreen(state, viewModel, top, clearance, scroll, list, ::open, false)
-                        1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance, perCore) { perCore = it }
+                        1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance, perCore, bottom) { perCore = it }
                         else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom) { servers = true }
                     }
                 }

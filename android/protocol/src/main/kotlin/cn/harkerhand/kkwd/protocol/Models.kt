@@ -46,6 +46,7 @@ data class ServerInfo(
     val startedAtMs: Long,
     val memoryDescription: String,
     val gpuModels: List<String>,
+    val iperf3Enabled: Boolean = false,
 )
 
 /** 单块 GPU 的实时信息。 */
@@ -167,6 +168,8 @@ sealed interface Request {
 
     data object Ping : Request
 
+    data class SpeedTest(val ip: String) : Request
+
     data class Icons(val targets: List<ProcessId>) : Request
 }
 
@@ -185,6 +188,8 @@ sealed interface Response {
     data object Pong : Response
 
     data class Error(val message: String) : Response
+
+    data class SpeedTest(val port: Int) : Response
 
     data class Icons(val images: List<ByteArray>) : Response
 }

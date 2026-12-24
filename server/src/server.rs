@@ -25,6 +25,7 @@ const MAX_CONNECTIONS: usize = 64;
 pub struct ServerState {
     pub samplers: Samplers,
     pub info: ServerInfo,
+    pub iperf: Option<crate::iperf::Launcher>,
 }
 
 /// 阻塞式接受连接，直到进程退出。
@@ -81,6 +82,7 @@ fn handle_client(
     connection.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut first_request = true;
     let mut latest = Arc::new(Vec::new());
+    let mut test = None;
 
     loop {
         let request: Request = match connection.recv() {
@@ -93,7 +95,14 @@ fn handle_client(
             connection.set_read_timeout(Some(Duration::from_secs(300)))?;
             log::info!("首个加密请求验证成功: {peer:?}");
         }
-        let response = handle_request(state, request, &latest);
+        // 测速使用单独的控制连接。下一条请求、连接关闭或超时都会回收上一次监听。
+        if test.take().is_some() {
+            connection.set_read_timeout(Some(Duration::from_secs(300)))?;
+        }
+        let response = handle_request(state, request, &latest, &mut test);
+        if test.is_some() {
+            connection.set_read_timeout(Some(Duration::from_secs(20)))?;
+        }
         if let Response::Processes(page) = &response {
             latest = page.processes.clone();
         }
@@ -114,7 +123,12 @@ fn is_disconnect(error: &std::io::Error) -> bool {
     )
 }
 
-fn handle_request(state: &ServerState, request: Request, latest: &[ProcessInfo]) -> Response {
+fn handle_request<'a>(
+    state: &'a ServerState,
+    request: Request,
+    latest: &[ProcessInfo],
+    test: &mut Option<crate::iperf::Running<'a>>,
+) -> Response {
     match request {
         Request::ServerInfo => Response::ServerInfo(state.info.clone()),
         Request::System => state
@@ -135,6 +149,18 @@ fn handle_request(state: &ServerState, request: Request, latest: &[ProcessInfo])
         Request::Batch(request) => Response::Batch(run_batch(latest, request)),
         Request::Ping => Response::Pong,
         Request::Icons(ids) => crate::icons::response(latest, ids),
+        Request::SpeedTest(ip) => {
+            let Some(launcher) = &state.iperf else {
+                return Response::Error("电脑未配置 iperf3".into());
+            };
+            match launcher.start(&ip, &state.samplers.performance) {
+                Ok((running, port)) => {
+                    *test = Some(running);
+                    Response::SpeedTest(port)
+                }
+                Err(e) => Response::Error(e.to_string()),
+            }
+        }
     }
 }
 

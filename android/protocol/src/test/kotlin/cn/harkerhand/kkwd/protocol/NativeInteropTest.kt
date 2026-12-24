@@ -51,6 +51,8 @@ class NativeInteropTest {
                 val info = (client.request(Request.ServerInfo) as Response.ServerInfo).info
                 assertEquals("KKWD-测试主机", info.hostname)
                 assertEquals(16, info.logicalCores)
+                assertTrue(info.iperf3Enabled)
+                assertEquals(Response.SpeedTest(5201), client.request(Request.SpeedTest("127.0.0.1")))
                 assertTrue(info.cpuBrand.length > 100_000)
                 assertTrue(info.cpuBrand.endsWith("测试 CPU"))
 

@@ -20,6 +20,24 @@ pub struct Config {
     #[serde(default)]
     pub server: ServerConfig,
     pub crypto: CryptoConfig,
+    #[serde(default)]
+    pub iperf3: IperfConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IperfConfig {
+    pub path: PathBuf,
+    pub port: u16,
+}
+
+impl Default for IperfConfig {
+    fn default() -> Self {
+        Self {
+            path: PathBuf::new(),
+            port: 5201,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +100,7 @@ impl Config {
             let (private_key, public_key) = generate_keypair()?;
             let config = Config {
                 server: ServerConfig::default(),
+                iperf3: IperfConfig::default(),
                 crypto: CryptoConfig {
                     private_key: STANDARD.encode(private_key),
                     public_key: STANDARD.encode(public_key),

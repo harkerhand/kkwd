@@ -39,6 +39,20 @@
 > [!IMPORTANT]
 > 二维码和令牌包含控制电脑所需的凭据，请勿公开分享。仅在可信网络中允许服务通过防火墙，不要将端口暴露到公网。
 
+### 局域网测速（可选）
+
+在电脑的 `%USERPROFILE%\kkwd\config.toml` 中填写 [iperf3](https://software.es.net/iperf/invoking.html) 的实际路径，保存后重启 kkwd。已有 `[iperf3]` 段时直接修改，路径留空则关闭测速。
+
+```toml
+[iperf3]
+path = 'C:\Tools\iperf3\iperf3.exe'
+port = 5201
+```
+
+手机系统需要提供允许应用执行的 iperf3。打开「性能」，点击网卡右上角的测速按钮，分别测量手机下载和上传速度，每项 5 秒。测速仅反映手机与该网卡之间的吞吐量。
+
+电脑只在测速时临时监听所选网卡。测速数据通过独立的 iperf3 连接传输，请仅在可信局域网内使用，并允许手机访问所配置的 TCP 端口。
+
 ### 可选硬件监控
 
 基础监控无需额外驱动。在兼容的 Windows x64 电脑上，安装 [PawnIO](https://pawnio.eu/) 并重启 kkwd 可读取 CPU 温度和功耗。NVIDIA 显卡的温度、功耗和频率通过驱动提供的 NVML 获取。实际显示项目取决于硬件与权限。
