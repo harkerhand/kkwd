@@ -112,7 +112,7 @@ struct Cpu {
 
 impl Cpu {
     fn open() -> Option<Self> {
-        let id = unsafe { __cpuid(0) };
+        let id = __cpuid(0);
         let amd = match (id.ebx, id.edx, id.ecx) {
             (0x68747541, 0x69746e65, 0x444d4163) => true,
             (0x756e6547, 0x49656e69, 0x6c65746e) => false,
