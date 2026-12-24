@@ -1,5 +1,10 @@
 # kkwd
 
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue)
+![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust)
+![UI](https://img.shields.io/badge/UI-Miuix-ff6900)
+
 **在 Android 手机上查看 Windows 电脑的实时负载，管理正在运行的程序。**
 
 游戏全屏时，拿起手机就能看 CPU、显卡和网络曲线。遇到程序卡死，也可以直接在手机上找到它并结束进程。手机和电脑通过局域网直连，无需账号或云服务。
