@@ -85,6 +85,7 @@ fun SettingsScreen(
     scrollBehavior: ScrollBehavior,
     scrollState: ScrollState,
     backdrop: Backdrop?,
+    onCustomTest: () -> Unit,
     onServers: () -> Unit,
 ) {
     val intervals = listOf(0L, 1000L, 2000L, 3000L, 5000L, 10000L)
@@ -104,6 +105,7 @@ fun SettingsScreen(
                 onSelectedIndexChange = { viewModel.setRefreshInterval(intervals[it]) },
                 backdrop = backdrop,
             )
+            SettingsRow(title = "自定义测速", onClick = onCustomTest)
             if (state.connection != ConnectionState.Connected) {
                 SettingsRow(title = "服务器列表", onClick = onServers)
             }

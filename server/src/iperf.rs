@@ -21,6 +21,12 @@ pub struct Running<'a> {
     _slot: MutexGuard<'a, ()>,
 }
 
+impl Running<'_> {
+    pub fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
+
 impl Launcher {
     pub fn configured(config: &IperfConfig, service_port: u16) -> Option<Self> {
         if config.path.as_os_str().is_empty() {
@@ -40,7 +46,12 @@ impl Launcher {
         })
     }
 
-    pub fn start(&self, ip: &str, sampler: &Sampler<SystemResponse>) -> Result<(Running<'_>, u16)> {
+    pub fn start(
+        &self,
+        ip: &str,
+        manual: bool,
+        sampler: &Sampler<SystemResponse>,
+    ) -> Result<(Running<'_>, u16)> {
         let addr = ip.parse::<IpAddr>().context("网卡 IP 无效")?;
         let slot = self
             .busy
@@ -56,17 +67,14 @@ impl Launcher {
             "网卡地址已变更，请刷新后重试"
         );
         let mut cmd = Command::new(&self.config.path);
-        cmd.args([
-            "-s",
-            "-1",
-            "-B",
-            &addr.to_string(),
-            "-p",
-            &self.config.port.to_string(),
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        cmd.arg("-s");
+        if !manual {
+            cmd.arg("-1");
+        }
+        cmd.args(["-B", &addr.to_string(), "-p", &self.config.port.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

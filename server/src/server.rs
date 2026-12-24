@@ -82,7 +82,7 @@ fn handle_client(
     connection.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut first_request = true;
     let mut latest = Arc::new(Vec::new());
-    let mut test = None;
+    let mut test: Option<crate::iperf::Running<'_>> = None;
 
     loop {
         let request: Request = match connection.recv() {
@@ -95,7 +95,18 @@ fn handle_client(
             connection.set_read_timeout(Some(Duration::from_secs(300)))?;
             log::info!("首个加密请求验证成功: {peer:?}");
         }
-        // 测速使用单独的控制连接。下一条请求、连接关闭或超时都会回收上一次监听。
+        // 心跳续期，连接关闭、超时或其他请求回收监听。
+        if matches!(request, Request::Ping)
+            && let Some(running) = &mut test
+        {
+            let response = if running.alive() {
+                Response::Pong
+            } else {
+                Response::Error("电脑端 iperf3 已退出".into())
+            };
+            connection.send(&response)?;
+            continue;
+        }
         if test.take().is_some() {
             connection.set_read_timeout(Some(Duration::from_secs(300)))?;
         }
@@ -129,6 +140,7 @@ fn handle_request<'a>(
     latest: &[ProcessInfo],
     test: &mut Option<crate::iperf::Running<'a>>,
 ) -> Response {
+    let manual = matches!(request, Request::ManualSpeedTest(_));
     match request {
         Request::ServerInfo => Response::ServerInfo(state.info.clone()),
         Request::System => state
@@ -149,11 +161,11 @@ fn handle_request<'a>(
         Request::Batch(request) => Response::Batch(run_batch(latest, request)),
         Request::Ping => Response::Pong,
         Request::Icons(ids) => crate::icons::response(latest, ids),
-        Request::SpeedTest(ip) => {
+        Request::SpeedTest(ip) | Request::ManualSpeedTest(ip) => {
             let Some(launcher) = &state.iperf else {
                 return Response::Error("电脑未配置 iperf3".into());
             };
-            match launcher.start(&ip, &state.samplers.performance) {
+            match launcher.start(&ip, manual, &state.samplers.performance) {
                 Ok((running, port)) => {
                     *test = Some(running);
                     Response::SpeedTest(port)

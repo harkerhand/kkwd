@@ -169,6 +169,7 @@ sealed interface Request {
     data object Ping : Request
 
     data class SpeedTest(val ip: String) : Request
+    data class ManualSpeedTest(val ip: String) : Request
 
     data class Icons(val targets: List<ProcessId>) : Request
 }

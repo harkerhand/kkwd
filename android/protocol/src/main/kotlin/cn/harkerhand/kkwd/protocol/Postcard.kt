@@ -280,6 +280,10 @@ internal fun encodeRequest(request: Request): ByteArray = PostcardWriter().apply
             request.request.targets.forEach { writeTarget(it) }
         }
         Request.Ping -> writeU32(6)
+        is Request.ManualSpeedTest -> {
+            writeU32(9)
+            writeString(request.ip)
+        }
         is Request.SpeedTest -> {
             writeU32(8)
             writeString(request.ip)

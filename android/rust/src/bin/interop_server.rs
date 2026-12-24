@@ -130,7 +130,7 @@ fn handle_request(request: Request) -> Response {
             Response::Batch(BatchResponse { results })
         }
         Request::Ping => Response::Pong,
-        Request::SpeedTest(_) => Response::SpeedTest(5201),
+        Request::SpeedTest(_) | Request::ManualSpeedTest(_) => Response::SpeedTest(5201),
         Request::Icons(ids) => Response::Icons(
             ids.into_iter()
                 .map(|id| match (id.pid, id.creation_time) {

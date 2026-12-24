@@ -293,6 +293,8 @@ pub enum Request {
     Icons(Vec<ProcessId>),
     /// 专用控制连接，参数只能是性能页返回的本机网卡 IP。
     SpeedTest(String),
+    /// 手动监听，控制连接通过 Ping 续期，断开即停止。
+    ManualSpeedTest(String),
 }
 
 /// 服务端响应。

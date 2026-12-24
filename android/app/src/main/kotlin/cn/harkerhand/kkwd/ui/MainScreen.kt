@@ -38,6 +38,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 @Composable
 fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: SnackbarHostState) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var customTest by rememberSaveable { mutableStateOf(false) }
     var servers by rememberSaveable { mutableStateOf(false) }
     var selected by remember(state.currentServer?.token) { mutableStateOf<ProcessInfo?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -91,7 +92,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             touching = false
         }
     }) {
-        val depth by animateFloatAsState(if (servers) 1f else 0f, tween(340), label = "serverDepth")
+        val depth by animateFloatAsState(if (servers || customTest) 1f else 0f, tween(340), label = "serverDepth")
         AnimatedContent(
             targetState = tab,
             modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -163,7 +164,8 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                     when (page) {
                         0 -> ProcessScreen(state, viewModel, top, clearance, scroll, list, ::open, false)
                         1 -> PerformanceScreen(state, viewModel, top, clearance, scroll, performance, perCore, bottom) { perCore = it }
-                        else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom) { servers = true }
+                        else -> SettingsScreen(state, viewModel, top, clearance, scroll, settings, bottom,
+                            onCustomTest = { customTest = true }, onServers = { servers = true })
                     }
                 }
             }
@@ -208,7 +210,7 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
                 sorting = false
                 tab = next
             },
-            visible = !servers && !searching,
+            visible = !servers && !customTest && !searching,
             backdrop = bottom,
             defaultWindowInsetsPadding = false,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = gap)
@@ -243,6 +245,13 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             exit = slideOutHorizontally(tween(340)) { it },
         ) {
             ServerScreen(state, viewModel) { servers = false }
+        }
+        AnimatedVisibility(
+            visible = customTest,
+            enter = slideInHorizontally(tween(340)) { it },
+            exit = slideOutHorizontally(tween(340)) { it },
+        ) {
+            CustomSpeedTestScreen(state.currentServer) { customTest = false }
         }
         ProcessDialog(state, selected, viewModel, bottom) { selected = null }
         SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = clearance))
