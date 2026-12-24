@@ -231,7 +231,6 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
             SwitchRow("显示 .exe 后缀", checked = state.settings.showExeSuffix, onCheckedChange = viewModel::setShowExeSuffix)
             SwitchRow("隐藏系统进程", checked = state.settings.hideSystemProcesses,
                 onCheckedChange = viewModel::setHideSystemProcesses)
-            SwitchRow("显示隐藏", checked = state.processFilter.showHidden, onCheckedChange = viewModel::setShowHidden)
         }
         AnimatedVisibility(
             visible = servers,

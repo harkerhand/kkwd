@@ -1,4 +1,4 @@
-// 首次启动的配对页面：只支持扫描电脑终端上的二维码。
+// 首次启动的配对页面：支持扫码和文本令牌。
 
 package cn.harkerhand.kkwd.ui
 
@@ -85,7 +85,7 @@ fun PairingScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     StepRow("1", "在电脑上运行 kkwd pair")
-                    StepRow("2", "用手机扫描终端里的二维码")
+                    StepRow("2", "扫描二维码或粘贴配对令牌")
                     StepRow("3", "选择测试通过的地址")
                 }
             }
@@ -104,6 +104,10 @@ fun PairingScreen(
                         )
                         Spacer(Modifier.size(8.dp))
                         Text("扫描电脑上的二维码")
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    GlassDialogButton(onClick = viewModel::openTextPairing, modifier = Modifier.fillMaxWidth()) {
+                        Text("输入配对令牌")
                     }
                 }
             }

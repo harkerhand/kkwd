@@ -115,7 +115,7 @@ fun SettingsScreen(
 internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<StoredServer?>(null) }
     var removing by remember { mutableStateOf<StoredServer?>(null) }
-    BackHandler(!state.showScanner && editing == null && removing == null, onBack)
+    BackHandler(state.pairing == null && editing == null && removing == null, onBack)
     val backdrop = rememberPageBackdrop()
     Scaffold(topBar = {
         GlassTopAppBar(
@@ -123,7 +123,7 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
             title = "服务器列表",
             navigationIcon = { BackButton(onBack) },
             actions = {
-                GlassIconButton(onClick = viewModel::openScanner) {
+                GlassIconButton(onClick = viewModel::openTextPairing) {
                     Icon(MiuixIcons.Symbol.Add.toImageVector(), "添加服务器", Modifier.size(28.dp))
                 }
             },
@@ -147,7 +147,8 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
                         },
                         onClick = select,
                         endActions = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
                                 GlassIconButton(onClick = { editing = server }) {
                                     Icon(MiuixIcons.Symbol.Edit.toImageVector(), "编辑地址", Modifier.size(22.dp))
                                 }

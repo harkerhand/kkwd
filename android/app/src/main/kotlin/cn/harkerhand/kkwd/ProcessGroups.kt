@@ -6,7 +6,6 @@ import cn.harkerhand.kkwd.protocol.ProcessInfo
 /** 汇总值只用于列表展示和排名。成员包含主进程，保留每个 PID 的原始数据。 */
 data class ProcessGroups(
     val rows: List<ProcessInfo> = emptyList(),
-    val includeHidden: Boolean = false,
     val members: Map<ProcessId, List<ProcessInfo>> = emptyMap(),
 )
 
@@ -19,14 +18,14 @@ private val taskHosts = Regex(
 internal val ProcessInfo.isServiceHost: Boolean
     get() = windowsComponent && name.equals("svchost.exe", ignoreCase = true)
 
-internal fun groupProcesses(source: List<ProcessInfo>, includeHidden: Boolean = false): ProcessGroups {
+internal fun groupProcesses(source: List<ProcessInfo>): ProcessGroups {
     val byPid = source.associateBy { it.pid }
     val roots = mutableMapOf<Long, ProcessInfo>()
     val families = mutableMapOf<ProcessId, MutableList<ProcessInfo>>()
 
     // 服务宿主通常是兄弟进程，跨账户汇总。最早启动的可验证实例用于稳定定位。
-    val hosts = source.filter { it.isServiceHost && (includeHidden || it.creationTime != 0L) }
-        .sortedWith(compareBy<ProcessInfo> { it.creationTime == 0L }.thenBy { it.creationTime }.thenBy { it.pid })
+    val hosts = source.filter { it.isServiceHost && it.creationTime != 0L }
+        .sortedWith(compareBy<ProcessInfo> { it.creationTime }.thenBy { it.pid })
     if (hosts.size > 1) {
         val root = hosts.first()
         families[root.identity] = hosts.toMutableList()
@@ -45,7 +44,7 @@ internal fun groupProcesses(source: List<ProcessInfo>, includeHidden: Boolean = 
         roots[child.pid] = root
         families.getOrPut(root.identity) { mutableListOf(root) }.add(child)
     }
-    if (families.isEmpty()) return ProcessGroups(source, includeHidden)
+    if (families.isEmpty()) return ProcessGroups(source)
     val rows = source.mapNotNull { process ->
         if (process.pid in roots) return@mapNotNull null
         val family = families[process.identity] ?: return@mapNotNull process
@@ -56,5 +55,5 @@ internal fun groupProcesses(source: List<ProcessInfo>, includeHidden: Boolean = 
             memory = family.sumOf { it.memory },
         )
     }
-    return ProcessGroups(rows, includeHidden, families)
+    return ProcessGroups(rows, families)
 }

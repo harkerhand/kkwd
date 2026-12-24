@@ -12,6 +12,14 @@ package cn.harkerhand.kkwd.ui
 import top.yukonga.miuix.kmp.glass.*
 import top.yukonga.miuix.kmp.blur.*
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.unit.DpSize
+import cn.harkerhand.kkwd.PairingMode
 import android.Manifest
 import android.os.SystemClock
 import android.content.Intent
@@ -111,10 +119,13 @@ private val ScanSuccessColor = Color(0xFF34C759)
 
 @Composable
 fun QrScannerScreen(
+    mode: PairingMode,
     onClose: () -> Unit,
     onServerChosen: (PairingCandidate) -> Unit,
 ) {
-    var phase by remember { mutableStateOf<PairingPhase>(PairingPhase.Scanning) }
+    var phase by remember(mode) {
+        mutableStateOf<PairingPhase>(if (mode == PairingMode.Text) PairingPhase.Text else PairingPhase.Scanning)
+    }
     var scanError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(scanError) {
@@ -127,6 +138,11 @@ fun QrScannerScreen(
     BackHandler(onBack = onClose)
 
     when (val current = phase) {
+        PairingPhase.Text -> TokenDialog(
+            onClose = onClose,
+            onScan = { phase = PairingPhase.Scanning },
+            onParsed = { phase = PairingPhase.Choosing(it) },
+        )
         PairingPhase.Scanning -> ScannerView(
             onClose = onClose,
             scanError = scanError,
@@ -156,9 +172,62 @@ fun QrScannerScreen(
 }
 
 private sealed interface PairingPhase {
+    data object Text : PairingPhase
     data object Scanning : PairingPhase
 
     data class Choosing(val candidates: List<PairingCandidate>) : PairingPhase
+}
+
+@Composable
+private fun TokenDialog(
+    onClose: () -> Unit,
+    onScan: () -> Unit,
+    onParsed: (List<PairingCandidate>) -> Unit,
+) {
+    // 令牌只保留在当前弹窗，避免写入可恢复的界面状态。
+    val input = remember { TextFieldState() }
+    var invalid by remember(input.text) { mutableStateOf(false) }
+    GlassDialog(
+        show = true,
+        backdrop = null,
+        title = "添加服务器",
+        onDismissRequest = onClose,
+        largeScreen = false,
+        outsideMargin = DpSize(12.dp, 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("在电脑上运行 kkwd pair，粘贴配对令牌或扫描二维码。",
+                style = MiuixTheme.textStyles.body2)
+            GlassTextField(
+                state = input,
+                inputTransformation = InputTransformation {
+                    if (length > 32768) revertAllChanges()
+                },
+                label = "配对令牌",
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                outputTransformation = OutputTransformation {
+                    if (length > 0) replace(0, length, "•".repeat(length))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (invalid) Text("无法识别配对信息，请复制完整令牌。", color = MiuixTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassDialogButton(onClick = onScan, modifier = Modifier.weight(1f)) {
+                    Text("扫码添加")
+                }
+                GlassDialogButton(
+                    onClick = {
+                        val candidates = runCatching { PairingBundles.parseCandidates(input.text.toString()) }.getOrNull()
+                        if (candidates.isNullOrEmpty()) invalid = true else onParsed(candidates)
+                    },
+                    modifier = Modifier.weight(1f),
+                    role = GlassDialogButtonRole.Primary,
+                ) { Text("下一步") }
+            }
+        }
+    }
 }
 
 @Composable

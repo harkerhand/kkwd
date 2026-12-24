@@ -37,9 +37,6 @@ internal fun MainUiState.withSnapshot(
 
 internal fun MainUiState.withSnapshot(): MainUiState {
     val filter = processFilter
-    if (filter.showHidden != groups.includeHidden) {
-        return copy(groups = groupProcesses(snapshot, filter.showHidden)).withSnapshot()
-    }
     val needle = filter.search.trim()
     val byMetric = when (filter.sort) {
         SortKey.Cpu -> compareBy<ProcessInfo> { it.cpuUsage }
@@ -51,7 +48,7 @@ internal fun MainUiState.withSnapshot(): MainUiState {
     }
     val order = if (filter.sort != SortKey.Smart && filter.order == SortOrder.Desc) byMetric.reversed() else byMetric
     val (pinned, others) = groups.rows.filter {
-        if (!filter.showHidden && it.creationTime == 0L) return@filter false
+        if (it.creationTime == 0L) return@filter false
         if (settings.hideSystemProcesses && it.hideableSystemProcess) return@filter false
         needle.isEmpty() || it.matchesQuery(needle) ||
             groups.members[it.identity]?.any { member -> member.matchesQuery(needle) } == true

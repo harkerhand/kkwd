@@ -46,7 +46,7 @@ data class AppSettings(
     val favorites: List<String> = emptyList(),
     val sort: SortKey = SortKey.Smart,
     val order: SortOrder = SortOrder.Desc,
-    val hideSystemProcesses: Boolean = false,
+    val hideSystemProcesses: Boolean = true,
     val showExeSuffix: Boolean = false,
 ) {
     val selectedServer: StoredServer?
@@ -95,7 +95,7 @@ class SettingsRepository(private val context: Context) {
             .put("favorites", favorites)
             .put("sort", settings.sort.name)
             .put("order", settings.order.name)
-            .put("hideSystemProcesses", settings.hideSystemProcesses)
+            .put("showSystemProcesses", !settings.hideSystemProcesses)
             .put("showExeSuffix", settings.showExeSuffix)
             .toString()
     }
@@ -146,7 +146,7 @@ class SettingsRepository(private val context: Context) {
             favorites = favorites,
             sort = SortKey.entries.find { it.name == root.optString("sort") } ?: SortKey.Smart,
             order = SortOrder.entries.find { it.name == root.optString("order") } ?: SortOrder.Desc,
-            hideSystemProcesses = root.optBoolean("hideSystemProcesses", false),
+            hideSystemProcesses = !root.optBoolean("showSystemProcesses", false),
             showExeSuffix = root.optBoolean("showExeSuffix", false),
         )
     }.getOrElse { AppSettings() }

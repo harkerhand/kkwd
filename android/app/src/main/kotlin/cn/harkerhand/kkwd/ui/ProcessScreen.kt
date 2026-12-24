@@ -5,6 +5,12 @@ package cn.harkerhand.kkwd.ui
 import top.yukonga.miuix.kmp.glass.*
 import top.yukonga.miuix.kmp.blur.*
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -129,7 +135,7 @@ fun ProcessScreen(
         }
     }
     val pullState = rememberPullToRefreshState()
-    val padding = PaddingValues(top = topClearance + 6.dp, bottom = bottomClearance)
+    val padding = PaddingValues(top = topClearance, bottom = bottomClearance)
     var previousReset by remember { mutableStateOf(state.processListResetToken) }
     LaunchedEffect(state.processListResetToken) {
         if (previousReset != state.processListResetToken) {
@@ -137,15 +143,17 @@ fun ProcessScreen(
             listState.scrollToItem(0)
         }
     }
-    // 位于顶部时保持第一行可见，避免 Compose 跟随被重新排名的旧首项。
-    val firstKey = rows.firstOrNull()?.key
-    var previousFirst by remember { mutableStateOf(firstKey) }
-    LaunchedEffect(firstKey) {
-        if (previousFirst != firstKey && !listState.isScrollInProgress &&
-            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-            listState.requestScrollToItem(0)
-        }
-        previousFirst = firstKey
+    val stale = state.snapshot.isNotEmpty() &&
+        (state.connection != ConnectionState.Connected || state.samples.isEmpty())
+    var showNotice by remember { mutableStateOf(false) }
+    LaunchedEffect(stale) {
+        if (stale) {
+            try {
+                listState.animateScrollToItem(0)
+            } finally {
+                showNotice = true
+            }
+        } else showNotice = false
     }
     PullToRefresh(
         isRefreshing = state.refreshing,
@@ -163,8 +171,19 @@ fun ProcessScreen(
             contentPadding = padding,
             overscrollEffect = null,
         ) {
-            if (state.connection != ConnectionState.Connected && state.snapshot.isNotEmpty()) {
-                item { Text("正在重连 · 显示上次刷新结果", Modifier.padding(16.dp), color = WarningColor) }
+            // 顶部始终占同一个位置，重连时首项不会被新增的提示挤出视口。
+            item(key = "notice") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(6.dp))
+                    AnimatedVisibility(
+                        visible = showNotice && stale,
+                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                    ) {
+                        Text("连接中断，正在重连 · 显示上次刷新结果",
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = WarningColor)
+                    }
+                }
             }
             when {
                 state.processes.isEmpty() && state.processLoading -> {
@@ -181,26 +200,29 @@ fun ProcessScreen(
                 }
 
                 else -> {
-                    items(rows, key = { it.key }) { row ->
-                        val process = row.process
-                        ProcessCard(
-                            row = row,
-                            icons = viewModel.processIcons,
-                            server = state.currentServer?.token,
-                            ready = state.connection == ConnectionState.Connected && state.samples.isNotEmpty(),
-                            modifier = if (row.member) Modifier.animateItem(placementSpec = null) else Modifier,
-                            showExeSuffix = state.settings.showExeSuffix,
-                            favorite = process.matchesFavorite(state.settings.favorites),
-                            onClick = {
-                                if (row.count > 1) {
-                                    val id = process.identity
-                                    expanded = if (row.expanded) expanded - id else expanded + id
-                                } else if (state.connection == ConnectionState.Connected) {
-                                    onOpen(process)
-                                }
-                            },
-                            onLongPress = { viewModel.toggleFavorite(process) },
-                        )
+                    // 外层按位置固定视口，内层按进程身份重建手势和图标，避免重排带走滚动位置。
+                    items(rows) { row ->
+                        key(row.key) {
+                            val process = row.process
+                            ProcessCard(
+                                row = row,
+                                icons = viewModel.processIcons,
+                                server = state.currentServer?.token,
+                                ready = state.connection == ConnectionState.Connected && state.samples.isNotEmpty(),
+                                modifier = if (row.member) Modifier.animateItem(placementSpec = null) else Modifier,
+                                showExeSuffix = state.settings.showExeSuffix,
+                                favorite = process.matchesFavorite(state.settings.favorites),
+                                onClick = {
+                                    if (row.count > 1) {
+                                        val id = process.identity
+                                        expanded = if (row.expanded) expanded - id else expanded + id
+                                    } else if (state.connection == ConnectionState.Connected) {
+                                        onOpen(process)
+                                    }
+                                },
+                                onLongPress = { viewModel.toggleFavorite(process) },
+                            )
+                        }
                     }
                 }
             }

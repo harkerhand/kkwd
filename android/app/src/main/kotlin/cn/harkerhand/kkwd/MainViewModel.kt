@@ -27,11 +27,12 @@ enum class ConnectionState {
     Connected,
 }
 
+enum class PairingMode { Scan, Text }
+
 enum class SortKey { Smart, Cpu, Memory, Name, Pid, RunTime }
 
 data class ProcessFilter(
     val search: String = "",
-    val showHidden: Boolean = false,
     val sort: SortKey = SortKey.Smart,
     val order: SortOrder = SortOrder.Desc,
 )
@@ -53,7 +54,7 @@ data class MainUiState(
     val refreshing: Boolean = false,
     /** 全量重置列表时递增，界面据此回到顶部。 */
     val processListResetToken: Long = 0,
-    val showScanner: Boolean = false,
+    val pairing: PairingMode? = null,
 ) {
     val currentServer: StoredServer?
         get() = settings.selectedServer ?: settings.servers.firstOrNull()
@@ -185,8 +186,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openScanner() = _uiState.update { it.copy(showScanner = true) }
-    fun closeScanner() = _uiState.update { it.copy(showScanner = false) }
+    fun openScanner() = _uiState.update { it.copy(pairing = PairingMode.Scan) }
+    fun openTextPairing() = _uiState.update { it.copy(pairing = PairingMode.Text) }
+    fun closePairing() = _uiState.update { it.copy(pairing = null) }
 
     fun refreshNow() {
         if (_uiState.value.connection != ConnectionState.Connected) reconnect()
@@ -210,8 +212,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.update { it.copy(showExeSuffix = show) }
         }
     }
-
-    fun setShowHidden(show: Boolean) = filter(_uiState.value.processFilter.copy(showHidden = show))
 
     fun pauseRanking(paused: Boolean) = _uiState.update {
         if (it.rankingPaused == paused) it

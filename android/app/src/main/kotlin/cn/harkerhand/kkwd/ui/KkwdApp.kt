@@ -64,11 +64,12 @@ fun KkwdApp(viewModel: MainViewModel) {
                         )
                     }
 
-                    if (state.showScanner) {
+                    state.pairing?.let { mode ->
                         QrScannerScreen(
-                            onClose = viewModel::closeScanner,
+                            mode = mode,
+                            onClose = viewModel::closePairing,
                             onServerChosen = { candidate ->
-                                viewModel.closeScanner()
+                                viewModel.closePairing()
                                 viewModel.addServer(candidate.token)
                             },
                         )
