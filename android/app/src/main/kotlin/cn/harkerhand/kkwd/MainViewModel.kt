@@ -43,6 +43,7 @@ data class MainUiState(
     val connection: ConnectionState = ConnectionState.Disconnected,
     val connectionError: String? = null,
     val serverInfo: ServerInfo? = null,
+    val processSeq: Long? = null,
     val samples: List<SystemResponse> = emptyList(),
     val processes: List<ProcessInfo> = emptyList(),
     val smartRanks: Map<ProcessId, Int> = emptyMap(),
@@ -192,10 +193,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshNow() {
         if (_uiState.value.connection != ConnectionState.Connected) reconnect()
-        else if (!_uiState.value.refreshing) connection.submit(Request.Processes)
+        else if (!_uiState.value.refreshing) connection.refresh()
     }
 
-    fun onProcessScreenVisible(visible: Boolean) = connection.showProcesses(visible)
+    internal fun monitor(page: MonitorPage?) = connection.show(page)
 
     private fun filter(next: ProcessFilter) = _uiState.update {
         it.copy(processFilter = next, processListResetToken = it.processListResetToken + 1).withSnapshot()

@@ -225,15 +225,6 @@ pub struct ProcessInfo {
     pub windows_component: bool,
 }
 
-/// 一次完整采样。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Snapshot {
-    pub seq: u64,
-    pub timestamp_ms: u64,
-    pub system: SystemStats,
-    pub processes: std::sync::Arc<Vec<ProcessInfo>>,
-}
-
 /// 整机指标响应：快照标识 + 数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemResponse {
@@ -242,13 +233,12 @@ pub struct SystemResponse {
     pub system: SystemStats,
 }
 
-/// 进程列表响应（完整快照）。
+/// 进程列表响应，序号仅在进程采样流内递增。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessListResponse {
     pub seq: u64,
     pub timestamp_ms: u64,
     pub processes: std::sync::Arc<Vec<ProcessInfo>>,
-    pub system: SystemStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

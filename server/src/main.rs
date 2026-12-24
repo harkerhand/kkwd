@@ -131,8 +131,8 @@ fn run_foreground(config_path: &Path) -> Result<()> {
 
     // 不做后台定时采样：采样线程只在收到手机的快照请求时才刷新 sysinfo。
     let started_at_ms = collector::now_ms();
-    let (sample_tx, info) = spawn_sampler(started_at_ms)?;
-    let state = Arc::new(ServerState::new(sample_tx, info));
+    let (samplers, info) = spawn_sampler(started_at_ms)?;
+    let state = Arc::new(ServerState { samplers, info });
 
     print_banner(&config, config_path, &pid_file, &state.info);
 

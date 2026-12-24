@@ -110,12 +110,11 @@ data class SystemResponse(
     val system: SystemStats,
 )
 
-/** 进程列表响应（完整快照）。 */
+/** 进程列表响应，采样序号独立于性能页。 */
 data class ProcessListResponse(
     val seq: Long,
     val timestampMs: Long,
     val processes: List<ProcessInfo>,
-    val system: SystemStats = SystemStats(),
 )
 
 

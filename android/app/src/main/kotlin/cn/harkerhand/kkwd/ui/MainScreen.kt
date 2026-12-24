@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import cn.harkerhand.kkwd.MainUiState
+import cn.harkerhand.kkwd.MonitorPage
 import cn.harkerhand.kkwd.MainViewModel
 import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.SortOrder
@@ -63,10 +64,14 @@ fun MainScreen(state: MainUiState, viewModel: MainViewModel, snackbarHostState: 
     val clearance = gap + GlassNavigationBarDefaults.Height + 12.dp
     val glass = android.os.Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported()
     val bottom = rememberPageBackdrop()
-    val polling = tab != 2
-    DisposableEffect(viewModel, polling) {
-        viewModel.onProcessScreenVisible(polling)
-        onDispose { viewModel.onProcessScreenVisible(false) }
+    val pageToMonitor = when (tab) {
+        0 -> MonitorPage.Processes
+        1 -> MonitorPage.Performance
+        else -> null
+    }
+    DisposableEffect(viewModel, pageToMonitor) {
+        viewModel.monitor(pageToMonitor)
+        onDispose { viewModel.monitor(null) }
     }
     fun open(process: ProcessInfo) {
         focus.clearFocus()

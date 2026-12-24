@@ -4,12 +4,16 @@ import cn.harkerhand.kkwd.protocol.KkwdClient
 import cn.harkerhand.kkwd.protocol.ProcessId
 import cn.harkerhand.kkwd.protocol.Request
 import cn.harkerhand.kkwd.protocol.Response
-import cn.harkerhand.kkwd.protocol.SystemResponse
 import java.io.Closeable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
+
+internal enum class MonitorPage(val request: Request) {
+    Processes(Request.Processes),
+    Performance(Request.System),
+}
 
 /** 状态和命令队列只在主线程访问。每次握手拥有独立队列，断线后绝不重放操作。 */
 internal class ConnectionManager(
@@ -32,7 +36,7 @@ internal class ConnectionManager(
     private var icons: Channel<IconTask>? = null
 
     suspend fun icon(server: String, id: ProcessId): ByteArray? {
-        val queue = icons?.takeIf { server == token } ?: return null
+        val queue = icons?.takeIf { server == token && page == MonitorPage.Processes } ?: return null
         val task = IconTask(id, CompletableDeferred())
         return try {
             if (queue.trySend(task).isSuccess) task.result.await() else null
@@ -62,7 +66,9 @@ internal class ConnectionManager(
     private var job: Job? = null
     private var commands: Channel<Request>? = null
     private var token: String? = null
-    private var visible = false
+    private var page: MonitorPage? = null
+    // 切页和刷新只通知一次，真正发送时再读取当前页，避免积压旧页的请求。
+    private var refreshes: Channel<Unit>? = null
     private var auto = true
     private var interval = 1000L
 
@@ -70,12 +76,20 @@ internal class ConnectionManager(
         val changed = enabled != auto || interval != intervalMs
         auto = enabled
         interval = intervalMs
-        if (changed && visible && auto) commands?.trySend(Request.Processes)
+        if (changed && page != null && auto) refreshes?.trySend(Unit)
     }
 
-    fun showProcesses(show: Boolean) {
-        visible = show
-        if (show) commands?.trySend(Request.Processes)
+    fun show(next: MonitorPage?) {
+        if (page == next) return
+        page = next
+        update { it.copy(refreshing = false) }
+        refreshes?.trySend(Unit)
+    }
+
+    fun refresh() {
+        if (page != null && refreshes?.trySend(Unit)?.isSuccess == true) {
+            update { it.copy(refreshing = true) }
+        }
     }
 
     fun select(next: String?, force: Boolean = false) {
@@ -83,6 +97,7 @@ internal class ConnectionManager(
         val keep = next != null && next == token
         token = next
         job?.cancel()
+        refreshes = null
         icons = null
         commands = null
         update { state ->
@@ -91,6 +106,7 @@ internal class ConnectionManager(
                 connectionError = null,
                 serverInfo = state.serverInfo.takeIf { keep },
                 samples = emptyList(),
+                processSeq = null,
                 smartRanks = if (keep) state.smartRanks else emptyMap(),
                 processLoading = next != null && !keep,
                 refreshing = false,
@@ -102,7 +118,6 @@ internal class ConnectionManager(
     fun submit(request: Request) {
         val queue = commands ?: return message("尚未连接服务器")
         if (!queue.trySend(request).isSuccess) return message("请求处理中，请稍后再试")
-        if (request == Request.Processes) update { it.copy(refreshing = true) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,6 +126,7 @@ internal class ConnectionManager(
         while (currentCoroutineContext().isActive) {
             var opened: Session? = null
             val queue = Channel<Request>(8)
+            val refresh = Channel<Unit>(Channel.CONFLATED)
             val iconQueue = Channel<IconTask>(64, onUndeliveredElement = { it.result.complete(null) })
             try {
                 val client = withContext(Dispatchers.IO) {
@@ -120,20 +136,23 @@ internal class ConnectionManager(
                 val ranking = SmartRanking(info.logicalCores)
                 commands = queue
                 icons = iconQueue
-                update { it.copy(connection = ConnectionState.Connected, serverInfo = info, connectionError = null, samples = emptyList()) }
-                if (visible) queue.trySend(Request.Processes)
+                refreshes = refresh
+                update { it.copy(connection = ConnectionState.Connected, serverInfo = info, connectionError = null, samples = emptyList(), processSeq = null) }
+                if (page != null) refresh.trySend(Unit)
                 var lastPoll = System.nanoTime()
                 while (currentCoroutineContext().isActive) {
-                    val polling = visible && auto
+                    val polling = page != null && auto
                     // 图标队列优先级最低，不能因连续滚动而推迟采样。
                     val elapsed = (System.nanoTime() - lastPoll) / 1_000_000
                     val request = select<Request?> {
                         queue.onReceive { it }
+                        refresh.onReceive { page?.request }
                         onTimeout((if (polling) interval else 30000L) - elapsed) {
-                            if (visible && auto) Request.Processes else Request.Ping
+                            if (auto) page?.request ?: Request.Ping else Request.Ping
                         }
                         iconQueue.onReceive {
-                            client.fetchIcons(it, iconQueue)
+                            if (page == MonitorPage.Processes) client.fetchIcons(it, iconQueue)
+                            else it.result.complete(null)
                             null
                         }
                     } ?: continue
@@ -148,25 +167,33 @@ internal class ConnectionManager(
                     }
                     lastPoll = System.nanoTime()
                     when (response) {
-                        is Response.Processes -> {
-                            val page = response.processes
-                            val (groups, ranks) = withContext(Dispatchers.Default) {
-                                val grouped = groupProcesses(page.processes)
-                                grouped to ranking.update(page.copy(processes = grouped.rows))
+                        is Response.System -> {
+                            val sample = response.system
+                            update { state ->
+                                val ready = state.copy(refreshing = false)
+                                if ((state.samples.lastOrNull()?.seq ?: -1L) >= sample.seq) ready
+                                else ready.copy(samples = (state.samples + sample).takeLast(60))
                             }
-                            val sample = SystemResponse(page.seq, page.timestampMs, page.system)
+                        }
+                        is Response.Processes -> {
+                            if (page != MonitorPage.Processes) continue
+                            val snapshot = response.processes
+                            val (groups, ranks) = withContext(Dispatchers.Default) {
+                                val grouped = groupProcesses(snapshot.processes)
+                                grouped to ranking.update(snapshot.copy(processes = grouped.rows))
+                            }
                             update { state ->
                                 val ready = state.copy(processLoading = false, refreshing = false)
-                                if ((state.samples.lastOrNull()?.seq ?: -1L) >= page.seq) ready
+                                if ((state.processSeq ?: -1L) >= snapshot.seq) ready
                                 else ready.copy(
-                                    samples = (state.samples + sample).takeLast(60),
+                                    processSeq = snapshot.seq,
                                     smartRanks = ranks,
-                                ).withSnapshot(page.processes, groups)
+                                ).withSnapshot(snapshot.processes, groups)
                             }
                         }
                         is Response.Action -> {
                             message(response.result.message)
-                            queue.trySend(Request.Processes)
+                            if (page == MonitorPage.Processes) refresh.trySend(Unit)
                         }
                         Response.Pong -> Unit
                         else -> error("服务端响应异常")
@@ -185,6 +212,8 @@ internal class ConnectionManager(
                 if (commands === queue) commands = null
                 if (icons === iconQueue) icons = null
                 iconQueue.cancel()
+                if (refreshes === refresh) refreshes = null
+                refresh.cancel()
                 queue.cancel()
                 withContext(NonCancellable + Dispatchers.IO) { runCatching { opened?.close() } }
             }

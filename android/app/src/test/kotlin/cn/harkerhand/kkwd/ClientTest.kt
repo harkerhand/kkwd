@@ -24,6 +24,51 @@ class ClientTest {
     }
 
     @Test
+    fun pageSwitchAndManualRefreshUseIndependentSamples() = runBlocking {
+        var state = MainUiState()
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Request>()
+        val manager = ConnectionManager(this, { state = it(state) }, {}) {
+            object : ConnectionManager.Session {
+                var seq = 0L
+                override fun close() {}
+                override fun request(command: Request): Response {
+                    requests.add(command)
+                    return when (command) {
+                        Request.ServerInfo -> Response.ServerInfo(ServerInfo("pc", null, null, null, "", null, 1, 1000, 0, "", emptyList()))
+                        Request.System -> Response.System(SystemResponse(++seq, 1, SystemStats()))
+                        Request.Processes -> Response.Processes(ProcessListResponse(1, 1, listOf(process(1, "app", 1f))))
+                        else -> error("unexpected request")
+                    }
+                }
+            }
+        }
+        try {
+            withTimeout(5000) {
+                manager.configure(false, 1000)
+                manager.show(MonitorPage.Performance)
+                manager.select("pc")
+                while (state.samples.size != 1) delay(5)
+                assertTrue(state.snapshot.isEmpty())
+                manager.show(MonitorPage.Processes)
+                while (state.processSeq != 1L) delay(5)
+                assertEquals(1, state.samples.size)
+                manager.show(MonitorPage.Performance)
+                while (state.samples.size != 2) delay(5)
+                manager.refresh()
+                while (state.samples.size != 3) delay(5)
+                assertEquals("app", state.processes.single().name)
+                manager.show(null)
+                manager.refresh()
+                yield()
+                assertEquals(listOf(Request.ServerInfo, Request.System, Request.Processes,
+                    Request.System, Request.System), requests.toList())
+            }
+        } finally {
+            manager.select(null)
+        }
+    }
+
+    @Test
     fun manualFailureReconnectsWithoutReplayingAction() = runBlocking {
         var state = MainUiState()
         val opens = AtomicInteger()
@@ -86,7 +131,7 @@ class ClientTest {
         try {
             withTimeout(5000) {
                 manager.configure(false, 1000)
-                manager.showProcesses(true)
+                manager.show(MonitorPage.Processes)
                 manager.select("old")
                 started.await()
                 manager.select("new")

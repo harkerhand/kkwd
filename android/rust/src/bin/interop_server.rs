@@ -99,7 +99,6 @@ fn handle_request(request: Request) -> Response {
                 seq: 42,
                 timestamp_ms: 1_700_000_000_000,
                 processes: vec![process].into(),
-                system: SystemStats::default(),
             })
         }
         Request::Stop(kkwd_shared::ProcessId { pid, .. }) => Response::Action(ActionResult {

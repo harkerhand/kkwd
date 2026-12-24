@@ -144,7 +144,7 @@ fun ProcessScreen(
         }
     }
     val stale = state.snapshot.isNotEmpty() &&
-        (state.connection != ConnectionState.Connected || state.samples.isEmpty())
+        (state.connection != ConnectionState.Connected || state.processSeq == null)
     var showNotice by remember { mutableStateOf(false) }
     LaunchedEffect(stale) {
         if (stale) {
@@ -208,7 +208,7 @@ fun ProcessScreen(
                                 row = row,
                                 icons = viewModel.processIcons,
                                 server = state.currentServer?.token,
-                                ready = state.connection == ConnectionState.Connected && state.samples.isNotEmpty(),
+                                ready = state.connection == ConnectionState.Connected && state.processSeq != null,
                                 modifier = if (row.member) Modifier.animateItem(placementSpec = null) else Modifier,
                                 showExeSuffix = state.settings.showExeSuffix,
                                 favorite = process.matchesFavorite(state.settings.favorites),
@@ -365,7 +365,7 @@ internal fun ProcessDialog(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProcessIcon(process, viewModel.processIcons, state.currentServer?.token,
-                    running && state.samples.isNotEmpty(), 36.dp)
+                    running && state.processSeq != null, 36.dp)
                 Text(process.displayName ?: process.name, Modifier.weight(1f), style = MiuixTheme.textStyles.title3,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 GlassIconButton(onClick = { viewModel.toggleFavorite(process) }) {

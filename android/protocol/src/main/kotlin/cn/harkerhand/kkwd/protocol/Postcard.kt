@@ -377,7 +377,6 @@ private fun PostcardReader.readProcessListResponse(): ProcessListResponse = Proc
     seq = readU64(),
     timestampMs = readU64(),
     processes = readList { readProcessInfo() },
-    system = readSystemStats(),
 )
 
 private fun PostcardReader.readProcessInfo(): ProcessInfo = ProcessInfo(

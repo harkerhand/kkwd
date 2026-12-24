@@ -7,7 +7,6 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
-        mpsc,
     },
     thread,
     time::Duration,
@@ -16,32 +15,16 @@ use std::{
 use anyhow::Result;
 use kkwd_shared::{
     ActionResult, BatchRequest, BatchResponse, EncryptedConnection, KillAction, ProcessId,
-    ProcessListResponse, ProtocolError, Request, Response, ServerInfo, Snapshot, SystemResponse,
+    ProcessInfo, ProtocolError, Request, Response, ServerInfo,
 };
 
-use crate::{collector::SampleCommand, win};
+use crate::{collector::Samplers, win};
 
 const MAX_CONNECTIONS: usize = 64;
 
 pub struct ServerState {
-    /// 采样线程的请求通道；只有需要进程快照的请求才会发送命令。
-    sample_tx: mpsc::Sender<SampleCommand>,
+    pub samplers: Samplers,
     pub info: ServerInfo,
-}
-
-impl ServerState {
-    pub fn new(sample_tx: mpsc::Sender<SampleCommand>, info: ServerInfo) -> Self {
-        Self { sample_tx, info }
-    }
-
-    /// 请求采样线程生成快照。线程已退出时返回 None。
-    fn snapshot(&self) -> Option<Arc<Snapshot>> {
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        self.sample_tx
-            .send(SampleCommand::Snapshot(reply_tx))
-            .ok()?;
-        reply_rx.recv().ok()
-    }
 }
 
 /// 阻塞式接受连接，直到进程退出。
@@ -131,75 +114,51 @@ fn is_disconnect(error: &std::io::Error) -> bool {
     )
 }
 
-fn handle_request(
-    state: &ServerState,
-    request: Request,
-    latest: &[kkwd_shared::ProcessInfo],
-) -> Response {
+fn handle_request(state: &ServerState, request: Request, latest: &[ProcessInfo]) -> Response {
     match request {
         Request::ServerInfo => Response::ServerInfo(state.info.clone()),
-        Request::System => with_snapshot(state, |snapshot| {
-            Response::System(SystemResponse {
-                seq: snapshot.seq,
-                timestamp_ms: snapshot.timestamp_ms,
-                system: snapshot.system.clone(),
-            })
-        }),
-        Request::Processes => with_snapshot(state, |snapshot| {
-            Response::Processes(ProcessListResponse {
-                seq: snapshot.seq,
-                timestamp_ms: snapshot.timestamp_ms,
-                processes: snapshot.processes.clone(),
-                system: snapshot.system.clone(),
-            })
-        }),
-        Request::Stop(target) => with_snapshot(state, |snapshot| {
-            Response::Action(run_action(snapshot, target, KillAction::Stop))
-        }),
-        Request::Kill(target) => with_snapshot(state, |snapshot| {
-            Response::Action(run_action(snapshot, target, KillAction::Kill))
-        }),
-        Request::Batch(request) => with_snapshot(state, |snapshot| {
-            Response::Batch(run_batch(snapshot, request))
-        }),
+        Request::System => state
+            .samplers
+            .performance
+            .read()
+            .map(Response::System)
+            .unwrap_or_else(unavailable),
+        Request::Processes => state
+            .samplers
+            .processes
+            .read()
+            .map(Response::Processes)
+            .unwrap_or_else(unavailable),
+        // 操作只用本连接快照获取名称；实际操作仍由 Windows 通过句柄校验创建时间。
+        Request::Stop(target) => Response::Action(run_action(latest, target, KillAction::Stop)),
+        Request::Kill(target) => Response::Action(run_action(latest, target, KillAction::Kill)),
+        Request::Batch(request) => Response::Batch(run_batch(latest, request)),
         Request::Ping => Response::Pong,
         Request::Icons(ids) => crate::icons::response(latest, ids),
     }
 }
 
-/// 只有需要进程数据的请求才触发采样；采样线程负责合并短时间内的重复请求。
-fn with_snapshot(state: &ServerState, build: impl FnOnce(&Snapshot) -> Response) -> Response {
-    match state.snapshot() {
-        Some(snapshot) => build(&snapshot),
-        None => {
-            log::error!("采样线程已停止，无法处理请求");
-            Response::Error("采样线程已停止".to_owned())
-        }
-    }
+fn unavailable() -> Response {
+    Response::Error("采样线程已停止".to_owned())
 }
 
-fn process_name(snapshot: &Snapshot, pid: u32) -> Option<String> {
-    snapshot
-        .processes
-        .iter()
-        .find(|process| process.pid == pid)
-        .map(|process| process.name.clone())
-}
-
-fn run_batch(snapshot: &Snapshot, request: BatchRequest) -> BatchResponse {
+fn run_batch(latest: &[ProcessInfo], request: BatchRequest) -> BatchResponse {
     let mut seen = HashSet::new();
     let results = request
         .targets
         .iter()
         .filter(|target| seen.insert(**target))
-        .map(|target| run_action(snapshot, *target, request.action))
+        .map(|target| run_action(latest, *target, request.action))
         .collect();
     BatchResponse { results }
 }
 
-fn run_action(snapshot: &Snapshot, target: ProcessId, action: KillAction) -> ActionResult {
+fn run_action(latest: &[ProcessInfo], target: ProcessId, action: KillAction) -> ActionResult {
     let pid = target.pid;
-    let name = process_name(snapshot, pid);
+    let name = latest
+        .iter()
+        .find(|p| p.pid == pid && p.creation_time == target.creation_time)
+        .map(|p| p.name.clone());
 
     if pid == std::process::id() {
         log::warn!("拒绝结束服务自身: PID={pid}");
