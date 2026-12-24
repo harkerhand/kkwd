@@ -25,8 +25,10 @@ mod network;
 mod process_labels;
 mod qr;
 mod server;
+mod terminal;
 mod win;
 
+use crate::terminal::file_link;
 use std::{
     collections::HashSet,
     fs,
@@ -71,6 +73,9 @@ enum Commands {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if std::io::stdout().is_terminal() {
+        win::enable_ansi_console();
+    }
     let config_path = match cli.config {
         Some(path) => path,
         None => config::default_config_path()?,
@@ -95,7 +100,7 @@ fn main() -> Result<()> {
 fn run_foreground(config_path: &Path) -> Result<()> {
     let (config, created) = Config::load_or_create(config_path)?;
     if created {
-        println!("已生成配置文件: {}", config_path.display());
+        println!("已生成配置文件: {}", file_link(config_path));
     }
 
     let pid_file = config::pid_path(config_path);
@@ -137,7 +142,7 @@ fn run_foreground(config_path: &Path) -> Result<()> {
 fn start_background(config_path: &Path) -> Result<()> {
     let (_, created) = Config::load_or_create(config_path)?;
     if created {
-        println!("已生成配置文件: {}", config_path.display());
+        println!("已生成配置文件: {}", file_link(config_path));
     }
 
     let pid_file = config::pid_path(config_path);
@@ -151,17 +156,17 @@ fn start_background(config_path: &Path) -> Result<()> {
 
     let pid = daemon::spawn_background(config_path)?;
     println!("kkwd 已在后台启动 (PID {pid})");
-    println!("  配置: {}", config_path.display());
-    println!("  日志: {}", config::log_path(config_path).display());
-    println!("  配对: kkwd --config {} pair", config_path.display());
-    println!("  停止: kkwd --config {} stop", config_path.display());
+    println!("  配置: {}", file_link(config_path));
+    println!("  日志: {}", file_link(&config::log_path(config_path)));
+    println!("  配对: kkwd --config {} pair", file_link(config_path));
+    println!("  停止: kkwd --config {} stop", file_link(config_path));
     Ok(())
 }
 
 fn print_pairing(config_path: &Path) -> Result<()> {
     let (config, created) = Config::load_or_create(config_path)?;
     if created {
-        println!("已生成配置文件: {}", config_path.display());
+        println!("已生成配置文件: {}", file_link(config_path));
     }
 
     let bind_ip: IpAddr =
@@ -180,7 +185,7 @@ fn print_pairing(config_path: &Path) -> Result<()> {
     let qr_payload = bundle.encode()?;
 
     println!("kkwd 配对信息（令牌包含密钥，请勿泄露）");
-    println!("  配置  : {}", config_path.display());
+    println!("  配置  : {}", file_link(config_path));
     println!("  地址  :");
     for (index, host) in hosts.iter().enumerate() {
         let info = bundle.pairing_info(host.host.clone());
@@ -198,7 +203,6 @@ fn print_pairing(config_path: &Path) -> Result<()> {
 
     // 只有当标准输出是终端时才打印二维码，避免污染管道 / 脚本输出。
     if std::io::stdout().is_terminal() {
-        win::enable_ansi_console();
         println!();
         println!("  扫描下方二维码，App 会逐个测试以上地址并让你选择：");
         println!();
@@ -337,10 +341,10 @@ fn print_banner(config: &Config, config_path: &Path, pid_file: &Path, info: &Ser
     println!("kkwd 已启动");
     println!("  监听: {}:{}", config.server.bind, config.server.port);
     println!("  采样: 按请求触发（最小 {} ms）", info.interval_ms);
-    println!("  配置: {}", config_path.display());
-    println!("  日志: {}", config::log_path(config_path).display());
-    println!("  PID : {}（{}）", std::process::id(), pid_file.display());
-    println!("  配对: kkwd --config {} pair", config_path.display());
+    println!("  配置: {}", file_link(config_path));
+    println!("  日志: {}", file_link(&config::log_path(config_path)));
+    println!("  PID : {}（{}）", std::process::id(), file_link(pid_file));
+    println!("  配对: kkwd --config {} pair", file_link(config_path));
     println!("  提示: 首次运行请在 Windows 防火墙允许“专用网络”；结束管理员/系统进程需管理员权限");
     println!();
 }

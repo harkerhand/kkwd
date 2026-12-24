@@ -1,5 +1,6 @@
 //! 后台运行、PID 文件与进程存活检查。
 
+use crate::terminal::file_link;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -84,15 +85,15 @@ fn same_exe(a: &Path, b: &Path) -> bool {
 
 pub fn status(config_path: &Path) {
     let pid_file = config::pid_path(config_path);
-    println!("配置文件: {}", config_path.display());
-    println!("日志文件: {}", config::log_path(config_path).display());
-    println!("PID 文件: {}", pid_file.display());
+    println!("配置文件: {}", file_link(config_path));
+    println!("日志文件: {}", file_link(&config::log_path(config_path)));
+    println!("PID 文件: {}", file_link(&pid_file));
 
     match read_pid(&pid_file) {
         Some(pid) if pid_alive(pid) => {
             println!("状态    : 运行中 (PID {pid})");
             if let Some(exe) = pid_exe(pid) {
-                println!("可执行  : {}", exe.display());
+                println!("可执行  : {}", file_link(&exe));
             }
             if !is_our_process(pid) {
                 println!("注意    : 该 PID 不是当前 kkwd 可执行文件，stop 会拒绝结束它");
