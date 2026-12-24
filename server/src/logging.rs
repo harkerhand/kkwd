@@ -1,11 +1,10 @@
 //! 服务运行日志，写入配置文件同目录的 kkwd.log。
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::Write,
+    fs::{self, File},
+    io::{Seek, Write},
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result};
@@ -14,10 +13,11 @@ use log::{LevelFilter, Log, Metadata, Record};
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
 // 保持当前文件句柄有效，后台进程的 stderr 也指向它。
-fn rotate(path: &Path, file: &File) -> std::io::Result<()> {
+fn rotate(path: &Path, file: &mut File) -> std::io::Result<()> {
     if file.metadata()?.len() >= LOG_LIMIT {
         fs::copy(path, path.with_extension("log.1"))?;
-        OpenOptions::new().write(true).open(path)?.set_len(0)?;
+        file.set_len(0)?;
+        file.rewind()?;
     }
     Ok(())
 }
@@ -36,15 +36,12 @@ impl Log for FileLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let timestamp_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
         if let Ok(mut file) = self.file.lock() {
-            let _ = rotate(&self.path, &file);
+            let _ = rotate(&self.path, &mut file);
             let _ = writeln!(
                 file,
-                "{timestamp_ms} [{}] {}",
+                "{} [{}] {}",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
                 record.level(),
                 record.args()
             );
@@ -66,11 +63,13 @@ pub fn init(path: &Path) -> Result<()> {
         fs::create_dir_all(parent)
             .with_context(|| format!("无法创建日志目录 {}", parent.display()))?;
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .with_context(|| format!("无法打开日志文件 {}", path.display()))?;
+    // 服务已经成功占用监听端口，重复启动失败时不会清掉运行中实例的日志。
+    match fs::remove_file(path.with_extension("log.1")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    let file =
+        File::create(path).with_context(|| format!("无法打开日志文件 {}", path.display()))?;
     log::set_boxed_logger(Box::new(FileLogger {
         path: path.to_owned(),
         file: Mutex::new(file),
@@ -86,7 +85,7 @@ fn rotation_keeps_one_backup() {
     let path = temp.path().join("kkwd.log");
     let mut file = File::create(&path).unwrap();
     file.set_len(LOG_LIMIT).unwrap();
-    rotate(&path, &file).unwrap();
+    rotate(&path, &mut file).unwrap();
     file.write_all(b"new").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"new");
     assert_eq!(

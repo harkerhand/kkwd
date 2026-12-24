@@ -93,7 +93,6 @@ fn main() -> Result<()> {
 }
 
 fn run_foreground(config_path: &Path) -> Result<()> {
-    logging::init(&config::log_path(config_path))?;
     let (config, created) = Config::load_or_create(config_path)?;
     if created {
         println!("已生成配置文件: {}", config_path.display());
@@ -110,6 +109,7 @@ fn run_foreground(config_path: &Path) -> Result<()> {
     let addr = config.socket_addr()?;
     let listener =
         TcpListener::bind(addr).with_context(|| format!("无法监听 {addr}（端口是否被占用？）"))?;
+    logging::init(&config::log_path(config_path))?;
     daemon::write_pid(&pid_file)?;
     log::info!(
         "服务启动: PID={}, 监听={addr}, 配置={}",
