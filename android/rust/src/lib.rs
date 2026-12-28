@@ -11,7 +11,6 @@
 use std::{
     collections::HashMap,
     net::{TcpStream, ToSocketAddrs},
-    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -20,8 +19,10 @@ use std::{
 };
 
 use jni::{
-    JNIEnv,
+    Env, EnvUnowned, jni_str,
+    errors::{Error as JniError, ErrorPolicy, Result as JniResult},
     objects::{JByteArray, JClass, JString},
+    strings::JNIString,
     sys::{jbyteArray, jint, jlong},
 };
 use kkwd_shared::{EncryptedConnection, PairingInfo, Request};
@@ -48,8 +49,67 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn throw_io(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
-    let _ = env.throw_new("java/io/IOException", message.as_ref());
+/// JNI 边界上的错误类型：业务错误携带中文提示，JNI 调用错误原样保留。
+#[derive(Debug)]
+enum NativeError {
+    Message(String),
+    Jni(JniError),
+}
+
+impl From<JniError> for NativeError {
+    fn from(error: JniError) -> Self {
+        NativeError::Jni(error)
+    }
+}
+
+impl std::fmt::Display for NativeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NativeError::Message(message) => formatter.write_str(message),
+            NativeError::Jni(error) => write!(formatter, "JNI 调用失败: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for NativeError {}
+
+/// 把所有 Rust 错误与 panic 统一转换为 `java.io.IOException` 抛给 Kotlin，
+/// 并返回默认值（`0` 或空指针）。
+struct ThrowIoAndDefault;
+
+impl<T: Default, E: std::error::Error> ErrorPolicy<T, E> for ThrowIoAndDefault {
+    type Captures<'unowned_env_local: 'native_method, 'native_method> = ();
+
+    fn on_error<'unowned_env_local: 'native_method, 'native_method>(
+        env: &mut Env<'unowned_env_local>,
+        _captures: &mut Self::Captures<'unowned_env_local, 'native_method>,
+        error: E,
+    ) -> JniResult<T> {
+        if env.exception_check() {
+            return Ok(T::default());
+        }
+        // throw_new 抛出异常后总会返回 Err(JavaException)，这里忽略即可。
+        let _ = env.throw_new(
+            jni_str!("java/io/IOException"),
+            JNIString::new(format!("{error}")),
+        );
+        Ok(T::default())
+    }
+
+    fn on_panic<'unowned_env_local: 'native_method, 'native_method>(
+        env: &mut Env<'unowned_env_local>,
+        _captures: &mut Self::Captures<'unowned_env_local, 'native_method>,
+        _payload: Box<dyn std::any::Any + Send + 'static>,
+    ) -> JniResult<T> {
+        if env.exception_check() {
+            return Ok(T::default());
+        }
+        let _ = env.throw_new(
+            jni_str!("java/io/IOException"),
+            jni_str!("原生协议核心发生内部错误"),
+        );
+        Ok(T::default())
+    }
 }
 
 fn connect_impl(token: &str, timeout_ms: i32, read_timeout_ms: i32) -> Result<u64, String> {
@@ -130,76 +190,52 @@ fn request_impl(handle: i64, payload: Vec<u8>) -> Result<Vec<u8>, String> {
 
 /// 使用配对令牌建立加密连接，返回连接句柄。失败时抛出 `java.io.IOException`。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeConnect(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    token: JString<'_>,
+pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeConnect<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: JString<'local>,
     timeout_ms: jint,
     read_timeout_ms: jint,
 ) -> jlong {
-    let token: String = match env.get_string(&token) {
-        Ok(value) => value.into(),
-        Err(error) => {
-            throw_io(&mut env, format!("无法读取配对令牌: {error}"));
-            return 0;
-        }
-    };
-
-    match catch_unwind(AssertUnwindSafe(|| {
-        connect_impl(&token, timeout_ms, read_timeout_ms)
-    })) {
-        Ok(Ok(handle)) => handle as jlong,
-        Ok(Err(message)) => {
-            throw_io(&mut env, message);
-            0
-        }
-        Err(_) => {
-            throw_io(&mut env, "原生协议核心发生内部错误");
-            0
-        }
-    }
+    unowned_env
+        .with_env(|env| -> Result<jlong, NativeError> {
+            let token = token.try_to_string(env).map_err(|error| {
+                NativeError::Message(format!("无法读取配对令牌: {error}"))
+            })?;
+            let handle = connect_impl(&token, timeout_ms, read_timeout_ms)
+                .map_err(NativeError::Message)?;
+            Ok(handle as jlong)
+        })
+        .resolve::<ThrowIoAndDefault>()
 }
 
 /// 发送一条 postcard 请求并返回 postcard 响应。失败时抛出 `java.io.IOException`。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeRequest(
-    mut env: JNIEnv<'_>,
-    _class: JClass<'_>,
+pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeRequest<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    request: JByteArray<'_>,
+    request: JByteArray<'local>,
 ) -> jbyteArray {
-    let payload = match env.convert_byte_array(&request) {
-        Ok(value) => value,
-        Err(error) => {
-            throw_io(&mut env, format!("无法读取请求数据: {error}"));
-            return std::ptr::null_mut();
-        }
-    };
-
-    match catch_unwind(AssertUnwindSafe(|| request_impl(handle, payload))) {
-        Ok(Ok(response)) => match env.byte_array_from_slice(&response) {
-            Ok(array) => array.into_raw(),
-            Err(error) => {
-                throw_io(&mut env, format!("无法返回响应数据: {error}"));
-                std::ptr::null_mut()
-            }
-        },
-        Ok(Err(message)) => {
-            throw_io(&mut env, message);
-            std::ptr::null_mut()
-        }
-        Err(_) => {
-            throw_io(&mut env, "原生协议核心发生内部错误");
-            std::ptr::null_mut()
-        }
-    }
+    unowned_env
+        .with_env(|env| -> Result<jbyteArray, NativeError> {
+            let payload = env
+                .convert_byte_array(&request)
+                .map_err(|error| NativeError::Message(format!("无法读取请求数据: {error}")))?;
+            let response = request_impl(handle, payload).map_err(NativeError::Message)?;
+            let array = env.byte_array_from_slice(&response).map_err(|error| {
+                NativeError::Message(format!("无法返回响应数据: {error}"))
+            })?;
+            Ok(array.into_raw())
+        })
+        .resolve::<ThrowIoAndDefault>()
 }
 
 /// 关闭连接并释放句柄。重复调用是安全的。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeClose(
-    _env: JNIEnv<'_>,
-    _class: JClass<'_>,
+pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeClose<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
 ) {
     if handle > 0 {
