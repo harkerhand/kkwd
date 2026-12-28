@@ -162,3 +162,11 @@ internal suspend fun holdRemoteIperf(token: String, ip: String, ready: (Int) -> 
             }
         }
     }
+
+// 设置页不订阅性能刷新，打开测速页时单独读取一次网卡列表。
+internal suspend fun speedTestAddresses(token: String) = withContext(Dispatchers.IO) {
+    KkwdClient.connect(token, 4000, 6000).use { client ->
+        val response = client.request(Request.System) as? Response.System
+        response?.system?.system?.networks.orEmpty().mapNotNull { it.ip }
+    }
+}
