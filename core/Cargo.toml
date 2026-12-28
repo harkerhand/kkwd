@@ -6,15 +6,15 @@ edition = "2024"
 [dependencies]
 kkwd-shared = { path = "../shared" }
 anyhow = "1"
-base64 = "0.22"
-dirs = "6"
+base64 = "0.23"
+dirs = "7"
 serde = { version = "1", features = ["derive"] }
 sysinfo = "0.40.4"
 tempfile = "3"
-toml = "0.9"
+toml = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_System_Console",
     "Win32_System_Threading",

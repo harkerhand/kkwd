@@ -56,13 +56,13 @@ impl EncryptedConnection {
     pub fn accept(
         mut stream: TcpStream,
         server_private_key: &[u8],
-        psk: &[u8],
+        psk: &[u8; 32],
     ) -> Result<Self, ProtocolError> {
         prepare_stream(&stream)?;
         let mut handshake = Builder::new(noise_params())
-            .prologue(b"kkwd")
-            .local_private_key(server_private_key)
-            .psk(PSK_INDEX, psk)
+            .prologue(b"kkwd")?
+            .local_private_key(server_private_key)?
+            .psk(PSK_INDEX, psk)?
             .build_responder()?;
 
         let message = read_frame(&mut stream)?;
@@ -82,13 +82,13 @@ impl EncryptedConnection {
     pub fn connect(
         mut stream: TcpStream,
         server_public_key: &[u8],
-        psk: &[u8],
+        psk: &[u8; 32],
     ) -> Result<Self, ProtocolError> {
         prepare_stream(&stream)?;
         let mut handshake = Builder::new(noise_params())
-            .prologue(b"kkwd")
-            .remote_public_key(server_public_key)
-            .psk(PSK_INDEX, psk)
+            .prologue(b"kkwd")?
+            .remote_public_key(server_public_key)?
+            .psk(PSK_INDEX, psk)?
             .build_initiator()?;
 
         let mut output = vec![0u8; MAX_FRAME];

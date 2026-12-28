@@ -15,13 +15,13 @@ sysinfo = "0.40.4"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
-toml = "0.9"
+toml = "1"
 tempfile = "3"
 rqrr = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 png = "0.18"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_JobObjects",

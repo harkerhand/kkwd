@@ -72,7 +72,7 @@ fn handle_client(
     stream: TcpStream,
     state: &ServerState,
     private_key: &[u8],
-    psk: &[u8],
+    psk: &[u8; 32],
 ) -> Result<()> {
     let peer = stream.peer_addr().ok();
     let mut connection = EncryptedConnection::accept(stream, private_key, psk)?;

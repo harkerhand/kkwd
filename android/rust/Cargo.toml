@@ -20,5 +20,5 @@ interop-server = []
 
 [dependencies]
 kkwd-shared = { path = "../../shared" }
-jni = "0.21"
+jni = "0.22"
 postcard = { version = "1", features = ["use-std"] }
