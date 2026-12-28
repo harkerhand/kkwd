@@ -86,7 +86,7 @@ Android 没有提供能直接返回扫码结果的系统 Intent；Google Code Sc
 | 扫码依赖 | CameraX 1.7.0、ZXing Core 3.5.4 |
 
 ```bash
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 cargo install cargo-ndk --locked
 ```
 
@@ -116,7 +116,7 @@ app/build/outputs/apk/debug/app-debug.apk
 app/build/outputs/apk/release/app-release.apk   # 配置签名后
 ```
 
-Release 包含原生库和扫码组件（含两个 ABI 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
+Release 包含原生库和扫码组件（含 ARM64 的 `libkkwd_core.so` 以及 CameraX / ZXing）。
 
 ### Release 签名
 
@@ -135,10 +135,7 @@ KEY_PASSWORD=******
 
 ### ABI
 
-只打包 64 位：
-
-- `arm64-v8a`：绝大多数 Android 真机
-- `x86_64`：模拟器 / ChromeOS
+只构建和打包 ARM64（`arm64-v8a`）。
 
 原生库由 NDK r28 构建，`LOAD` 段按 **16 KB** 页对齐，满足 Android 15+ 的要求。
 
@@ -176,6 +173,6 @@ KEY_PASSWORD=******
 
 ## 已知限制
 
-- 仅支持 64 位 ABI 与 Android 8.0+。
+- 仅支持运行 Android 8.0+ 的 ARM64 设备。
 - 进程操作依赖 Windows 服务端实现：`stop` 仅对带顶层窗口的 GUI 进程有效。
 - Miuix 仍处于实验阶段，升级版本时 API 可能变化。

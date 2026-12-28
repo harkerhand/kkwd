@@ -16,8 +16,7 @@ plugins {
 val repoRoot: File = rootProject.projectDir.parentFile
 val rustManifest: File = repoRoot.resolve("android/rust/Cargo.toml")
 val rustJniLibsDir: File = layout.buildDirectory.dir("rustJniLibs").get().asFile
-// 只打包 64 位 ABI：真机 arm64-v8a，模拟器 x86_64。
-val supportedAbis = listOf("arm64-v8a", "x86_64")
+val supportedAbis = listOf("arm64-v8a")
 val pinnedNdkVersion = "28.2.13676358"
 
 val localProperties = Properties().apply {
