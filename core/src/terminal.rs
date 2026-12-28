@@ -17,7 +17,7 @@ pub fn file_link(path: &Path) -> String {
     format!("\x1b]8;;{uri}\x1b\\{label}\x1b]8;;\x1b\\")
 }
 
-fn file_uri(raw: &str) -> String {
+pub fn file_uri(raw: &str) -> String {
     let path = raw.replace('\\', "/");
     let path = path.strip_prefix("//?/").unwrap_or(&path);
     let (mut uri, rest) = if let Some(unc) = path

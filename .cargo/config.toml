@@ -1,0 +1,2 @@
+[env]
+GPUI_SHADERS_DIR = { value = "setup/shaders/gpui-0.3.0", relative = true }

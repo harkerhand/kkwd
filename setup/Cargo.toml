@@ -1,0 +1,29 @@
+[package]
+name = "kkwd-setup"
+version = "1.0.1"
+edition = "2024"
+
+[dependencies]
+kkwd-core = { path = "../core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+gpui = "0.3"
+gpui-component = "1.2"
+gpui-kit-assets = "1.2"
+gpui_platform = "0.3"
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+tempfile = "3"
+toml = "0.9"
+toml_edit = "0.25"
+
+[dev-dependencies]
+kkwd-shared = { path = "../shared" }
+rqrr = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+png = "0.18"
+rfd = { version = "0.18", default-features = false }
+windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"

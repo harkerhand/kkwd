@@ -1,4 +1,10 @@
 [workspace]
-members = ["shared", "server", "android/rust"]
+members = ["shared", "core", "server", "setup", "android/rust"]
 default-members = ["server"]
 resolver = "3"
+
+[profile.release.package.kkwd]
+strip = "symbols"
+
+[profile.release.package.kkwd-setup]
+strip = "symbols"

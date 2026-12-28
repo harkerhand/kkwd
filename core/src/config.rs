@@ -42,6 +42,8 @@ impl Default for IperfConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfig {
+    #[serde(default)]
+    pub path: PathBuf,
     #[serde(default = "default_bind")]
     pub bind: String,
     #[serde(default = "default_port")]
@@ -51,6 +53,7 @@ pub struct ServerConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            path: PathBuf::new(),
             bind: default_bind(),
             port: default_port(),
         }
@@ -131,7 +134,7 @@ impl Config {
         }
     }
 
-    fn read(path: &Path) -> Result<(Self, bool)> {
+    pub(crate) fn read(path: &Path) -> Result<(Self, bool)> {
         let text = fs::read_to_string(path)
             .with_context(|| format!("无法读取配置文件 {}", path.display()))?;
         // TOML 解析器的完整错误可能包含私钥原文。
@@ -145,6 +148,17 @@ impl Config {
         self.private_key().context("crypto.private_key")?;
         self.public_key().context("crypto.public_key")?;
         self.psk().context("crypto.pairing_psk")?;
+        if !self.server.path.as_os_str().is_empty() {
+            anyhow::ensure!(
+                self.server.path.is_absolute()
+                    && self
+                        .server
+                        .path
+                        .file_name()
+                        .is_some_and(|name| name.eq_ignore_ascii_case("kkwd.exe")),
+                "服务程序路径须为以 kkwd.exe 结尾的绝对路径"
+            );
+        }
         self.socket_addr().context("server.bind/port")?;
         Ok(())
     }

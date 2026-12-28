@@ -39,6 +39,38 @@
 > [!IMPORTANT]
 > 二维码和令牌包含控制电脑所需的凭据，请勿公开分享。仅在可信网络中允许服务通过防火墙，不要将端口暴露到公网。
 
+### 图形设置向导（可选）
+
+Windows 用户只需下载并双击 `kkwd-setup.exe`，其中已内置同版本的精简服务 `kkwd.exe`。只使用命令行时可单独下载 `kkwd.exe`。
+
+1. 确认安装位置，或点击「浏览…」选择目录。默认位置为配置文件同目录的 `kkwd.exe`（通常是 `%USERPROFILE%\kkwd\kkwd.exe`）。
+2. 点击「安装并启动」。向导会创建缺失的目录并写入内置服务，已有文件会直接使用，不会覆盖。关闭向导后，后台仅运行精简服务。
+3. 点击眼睛图标显示配对二维码，用手机扫码。也可以复制二维码图片或各网卡的导入令牌。
+
+向导会在输入框失去焦点或选好路径后保存配置，此时也会安装缺失的服务程序。服务运行时的修改在停止服务后保存，重新启动即可生效。点击「配置文件」和「日志文件」可打开对应文件。向导和命令行都支持 `--config 路径`。
+
+服务路径保存在 `[server]` 的 `path` 字段。更换路径前请先停止服务。如果旧配置没有指定路径，命令行 `kkwd start` 仍使用当前程序，向导则会填入默认安装位置。
+
+#### 从源码构建
+
+在 Windows 上从仓库根目录运行：
+
+```powershell
+cargo build --locked --release -p kkwd-setup
+.\target\release\kkwd-setup.exe
+```
+
+`setup/build.rs` 会在独立的构建目录中编译并嵌入 Release 版服务，无需预先构建。只需分发 `kkwd-setup.exe` 即可离线安装。仓库包含 [GPUI 预编译着色器](setup/shaders/gpui-0.3.0/README.md)，无需单独安装 `fxc.exe`。
+
+| Cargo 包 | 目录 | 用途 |
+|---|---|---|
+| `kkwd` | `server/` | 命令行和后台服务，默认构建，不依赖 GPUI |
+| `kkwd-setup` | `setup/` | 图形安装器，内置 Release 版服务 |
+| `kkwd-core` | `core/` | 两个程序共用的配置、服务管理和配对逻辑 |
+| `kkwd-shared` | `shared/` | Windows 和 Android 共用的协议 |
+
+只构建服务可运行 `cargo build --locked --release -p kkwd`。调试安装器可运行 `cargo run -p kkwd-setup`。GitHub Release 先构建独立服务，再通过环境变量 `KKWD_SERVICE_EXE` 指定其绝对路径，确保安装器嵌入同一份文件并避免重复编译。
+
 ### 局域网测速（可选）
 
 在电脑的 `%USERPROFILE%\kkwd\config.toml` 中填写 [iperf3](https://iperf.fr/iperf-download.php) 的实际路径，保存后重启 kkwd。已有 `[iperf3]` 段时直接修改，路径留空则关闭测速。

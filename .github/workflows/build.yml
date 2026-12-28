@@ -12,11 +12,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
-      - run: cargo build --locked --release -p kkwd --bin kkwd
+      - name: Build standalone service
+        run: cargo build --locked --release -p kkwd
+      - name: Embed the published service in the installer
+        env:
+          KKWD_SERVICE_EXE: ${{ github.workspace }}/target/release/kkwd.exe
+        run: cargo build --locked --release -p kkwd-setup
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: target/release/kkwd.exe
+          path: |
+            target/release/kkwd.exe
+            target/release/kkwd-setup.exe
           if-no-files-found: error
 
   android:
@@ -76,4 +83,4 @@ jobs:
         run: |
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes \
-            -- "$GITHUB_REF_NAME" kkwd.apk kkwd.exe
+            -- "$GITHUB_REF_NAME" kkwd.apk kkwd.exe kkwd-setup.exe

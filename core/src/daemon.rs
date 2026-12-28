@@ -58,31 +58,27 @@ pub fn pid_exe(pid: u32) -> Option<PathBuf> {
     sys.process(pid)?.exe().map(Path::to_path_buf)
 }
 
-/// 判断 PID 是否属于当前 kkwd 可执行文件，避免 PID 复用时误杀。
-pub fn is_our_process(pid: u32) -> bool {
+fn service_exe(config_path: &Path) -> Result<PathBuf> {
+    let path = config::Config::read(config_path)?.0.server.path;
+    if path.as_os_str().is_empty() {
+        std::env::current_exe().context("无法定位 kkwd.exe")
+    } else {
+        Ok(path)
+    }
+}
+
+/// 只允许管理当前程序或配置明确指定的服务程序。
+pub fn is_our_process(pid: u32, config_path: &Path) -> bool {
     let Some(exe) = pid_exe(pid) else {
         return false;
     };
-    let Some(current) = std::env::current_exe().ok() else {
-        return false;
-    };
-    same_exe(&exe, &current)
+    std::env::current_exe().is_ok_and(|current| same_exe(&exe, &current))
+        || service_exe(config_path).is_ok_and(|expected| same_exe(&exe, &expected))
 }
 
 fn same_exe(a: &Path, b: &Path) -> bool {
-    if a.to_string_lossy()
-        .eq_ignore_ascii_case(&b.to_string_lossy())
-    {
-        return true;
-    }
-    match (a.file_name(), b.file_name()) {
-        (Some(left), Some(right)) => left
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&right.to_string_lossy()),
-        _ => false,
-    }
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
-
 pub fn status(config_path: &Path) {
     let pid_file = config::pid_path(config_path);
     println!("配置文件: {}", file_link(config_path));
@@ -95,7 +91,7 @@ pub fn status(config_path: &Path) {
             if let Some(exe) = pid_exe(pid) {
                 println!("可执行  : {}", file_link(&exe));
             }
-            if !is_our_process(pid) {
+            if !is_our_process(pid, config_path) {
                 println!("注意    : 该 PID 不是当前 kkwd 可执行文件，stop 会拒绝结束它");
             }
         }
@@ -117,7 +113,7 @@ pub fn stop(config_path: &Path) -> Result<()> {
         println!("未发现运行中的 kkwd（已清理残留 PID 文件）");
         return Ok(());
     }
-    if !is_our_process(pid) {
+    if !is_our_process(pid, config_path) {
         bail!(
             "PID {pid} 不是当前 kkwd 可执行文件，拒绝结束；如确认 PID 文件过期，可删除 {}",
             pid_file.display()
@@ -149,7 +145,8 @@ pub fn spawn_background(config_path: &Path) -> Result<u32> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-    let exe = std::env::current_exe().context("无法定位 kkwd.exe")?;
+    let exe = service_exe(config_path)?;
+    anyhow::ensure!(exe.is_file(), "服务程序不存在：{}", exe.display());
     let config_path = std::path::absolute(config_path)?;
     let log_file_path = config::log_path(&config_path);
     let log_file = fs::OpenOptions::new()
@@ -174,6 +171,7 @@ pub fn spawn_background(config_path: &Path) -> Result<u32> {
 
     loop {
         if let Some(pid) = read_pid(&pid_file)
+            && pid == child.id()
             && pid_alive(pid)
         {
             return Ok(pid);
