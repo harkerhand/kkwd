@@ -41,7 +41,7 @@
 
 ### 局域网测速（可选）
 
-在电脑的 `%USERPROFILE%\kkwd\config.toml` 中填写 [iperf3](https://software.es.net/iperf/invoking.html) 的实际路径，保存后重启 kkwd。已有 `[iperf3]` 段时直接修改，路径留空则关闭测速。
+在电脑的 `%USERPROFILE%\kkwd\config.toml` 中填写 [iperf3](https://iperf.fr/iperf-download.php) 的实际路径，保存后重启 kkwd。已有 `[iperf3]` 段时直接修改，路径留空则关闭测速。
 
 ```toml
 [iperf3]
