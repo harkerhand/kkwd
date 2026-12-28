@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.unit.DpSize
 import cn.harkerhand.kkwd.PairingMode
+import cn.harkerhand.kkwd.MainViewModel
 import android.Manifest
 import android.os.SystemClock
 import android.content.Intent
@@ -120,12 +121,11 @@ private val ScanSuccessColor = Color(0xFF34C759)
 @Composable
 fun QrScannerScreen(
     mode: PairingMode,
+    onScan: () -> Unit,
+    onParsed: (List<PairingCandidate>) -> Unit,
     onClose: () -> Unit,
     onServerChosen: (PairingCandidate) -> Unit,
 ) {
-    var phase by remember(mode) {
-        mutableStateOf<PairingPhase>(if (mode == PairingMode.Text) PairingPhase.Text else PairingPhase.Scanning)
-    }
     var scanError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(scanError) {
@@ -137,13 +137,9 @@ fun QrScannerScreen(
 
     BackHandler(onBack = onClose)
 
-    when (val current = phase) {
-        PairingPhase.Text -> TokenDialog(
-            onClose = onClose,
-            onScan = { phase = PairingPhase.Scanning },
-            onParsed = { phase = PairingPhase.Choosing(it) },
-        )
-        PairingPhase.Scanning -> ScannerView(
+    when (mode) {
+        PairingMode.Text -> Unit
+        PairingMode.Scan -> ScannerView(
             onClose = onClose,
             scanError = scanError,
             onDecoded = { raw ->
@@ -154,44 +150,33 @@ fun QrScannerScreen(
                     }
                 if (!candidates.isNullOrEmpty()) {
                     scanError = null
-                    phase = PairingPhase.Choosing(candidates)
+                    onParsed(candidates)
                 }
             },
         )
 
-        is PairingPhase.Choosing -> CandidateChooser(
-            candidates = current.candidates,
+        is PairingMode.Choosing -> CandidateChooser(
+            candidates = mode.candidates,
             onClose = onClose,
             onRescan = {
                 scanError = null
-                phase = PairingPhase.Scanning
+                onScan()
             },
             onChoose = onServerChosen,
         )
     }
 }
 
-private sealed interface PairingPhase {
-    data object Text : PairingPhase
-    data object Scanning : PairingPhase
-
-    data class Choosing(val candidates: List<PairingCandidate>) : PairingPhase
-}
-
+// 与编辑弹窗一样，由当前页面的 Scaffold 托管，保持挂载以接收显示状态变化。
 @Composable
-private fun TokenDialog(
-    onClose: () -> Unit,
-    onScan: () -> Unit,
-    onParsed: (List<PairingCandidate>) -> Unit,
-) {
-    // 令牌只保留在当前弹窗，避免写入可恢复的界面状态。
-    val input = remember { TextFieldState() }
-    var invalid by remember(input.text) { mutableStateOf(false) }
+internal fun TokenDialog(show: Boolean, viewModel: MainViewModel, backdrop: Backdrop? = null) {
+    val input = remember(show) { TextFieldState() }
+    var invalid by remember(input, input.text) { mutableStateOf(false) }
     GlassDialog(
-        show = true,
-        backdrop = null,
+        show = show,
+        backdrop = backdrop,
         title = "添加服务器",
-        onDismissRequest = onClose,
+        onDismissRequest = viewModel::closePairing,
         largeScreen = false,
         outsideMargin = DpSize(12.dp, 0.dp),
     ) {
@@ -214,13 +199,13 @@ private fun TokenDialog(
             )
             if (invalid) Text("无法识别配对信息，请复制完整令牌。", color = MiuixTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(onClick = onScan, modifier = Modifier.weight(1f)) {
+                GlassDialogButton(onClick = viewModel::openScanner, modifier = Modifier.weight(1f)) {
                     Text("扫码添加")
                 }
                 GlassDialogButton(
                     onClick = {
                         val candidates = runCatching { PairingBundles.parseCandidates(input.text.toString()) }.getOrNull()
-                        if (candidates.isNullOrEmpty()) invalid = true else onParsed(candidates)
+                        if (candidates.isNullOrEmpty()) invalid = true else viewModel.chooseAddress(candidates)
                     },
                     modifier = Modifier.weight(1f),
                     role = GlassDialogButtonRole.Primary,

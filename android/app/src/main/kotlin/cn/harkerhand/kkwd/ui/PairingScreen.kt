@@ -37,12 +37,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun PairingScreen(
+    showTokenDialog: Boolean,
     viewModel: MainViewModel,
     snackbarHostState: SnackbarHostState,
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
+        TokenDialog(showTokenDialog, viewModel)
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

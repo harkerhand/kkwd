@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.harkerhand.kkwd.ConnectionState
 import cn.harkerhand.kkwd.MainUiState
+import cn.harkerhand.kkwd.PairingMode
 import cn.harkerhand.kkwd.MainViewModel
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -164,6 +165,7 @@ internal fun ServerScreen(state: MainUiState, viewModel: MainViewModel, onBack: 
                 }
             }
         }
+        TokenDialog(state.pairing == PairingMode.Text, viewModel, backdrop)
         AddressEditDialog(
             backdrop = backdrop,
             show = editing != null,

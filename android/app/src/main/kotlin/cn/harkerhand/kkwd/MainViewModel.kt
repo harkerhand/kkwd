@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cn.harkerhand.kkwd.data.AppSettings
 import cn.harkerhand.kkwd.data.SettingsRepository
 import cn.harkerhand.kkwd.data.StoredServer
+import cn.harkerhand.kkwd.protocol.PairingCandidate
 import cn.harkerhand.kkwd.protocol.PairingTokens
 import cn.harkerhand.kkwd.protocol.ProcessInfo
 import cn.harkerhand.kkwd.protocol.ProcessId
@@ -27,7 +28,11 @@ enum class ConnectionState {
     Connected,
 }
 
-enum class PairingMode { Scan, Text }
+sealed interface PairingMode {
+    data object Scan : PairingMode
+    data object Text : PairingMode
+    data class Choosing(val candidates: List<PairingCandidate>) : PairingMode
+}
 
 enum class SortKey { Smart, Cpu, Memory, Name, Pid, RunTime }
 
@@ -189,6 +194,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openScanner() = _uiState.update { it.copy(pairing = PairingMode.Scan) }
     fun openTextPairing() = _uiState.update { it.copy(pairing = PairingMode.Text) }
+    fun chooseAddress(candidates: List<PairingCandidate>) =
+        _uiState.update { it.copy(pairing = PairingMode.Choosing(candidates)) }
     fun closePairing() = _uiState.update { it.copy(pairing = null) }
 
     fun refreshNow() {

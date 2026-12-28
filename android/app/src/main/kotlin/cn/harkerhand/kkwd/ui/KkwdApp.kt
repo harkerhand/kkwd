@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.harkerhand.kkwd.MainViewModel
+import cn.harkerhand.kkwd.PairingMode
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -53,6 +54,7 @@ fun KkwdApp(viewModel: MainViewModel) {
                 Box(Modifier.fillMaxSize()) {
                     if (state.settings.servers.isEmpty()) {
                         PairingScreen(
+                            showTokenDialog = state.pairing == PairingMode.Text,
                             viewModel = viewModel,
                             snackbarHostState = snackbarHostState,
                         )
@@ -64,9 +66,11 @@ fun KkwdApp(viewModel: MainViewModel) {
                         )
                     }
 
-                    state.pairing?.let { mode ->
+                    state.pairing?.takeUnless { it == PairingMode.Text }?.let { mode ->
                         QrScannerScreen(
                             mode = mode,
+                            onScan = viewModel::openScanner,
+                            onParsed = viewModel::chooseAddress,
                             onClose = viewModel::closePairing,
                             onServerChosen = { candidate ->
                                 viewModel.closePairing()
