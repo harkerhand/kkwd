@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-android-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jni",
  "kkwd-shared",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-shared"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "postcard",

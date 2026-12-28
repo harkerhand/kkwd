@@ -110,8 +110,8 @@ android {
         applicationId = "cn.harkerhand.kkwd"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.3.10"
+        versionCode = 14
+        versionName = "1.0.0"
 
         ndk {
             abiFilters += supportedAbis
