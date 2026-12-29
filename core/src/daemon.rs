@@ -15,7 +15,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::config;
 
@@ -47,18 +47,24 @@ pub fn pid_alive(pid: u32) -> bool {
 }
 
 /// 获取进程的可执行文件路径。
+#[cfg(windows)]
+pub fn pid_exe(pid: u32) -> Option<PathBuf> {
+    crate::elevation::image(pid)
+}
+
+#[cfg(not(windows))]
 pub fn pid_exe(pid: u32) -> Option<PathBuf> {
     let mut sys = System::new().ok()?;
     let pid = Pid::from_u32(pid);
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         false,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
+        ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always),
     );
     sys.process(pid)?.exe().map(Path::to_path_buf)
 }
 
-fn service_exe(config_path: &Path) -> Result<PathBuf> {
+pub fn service_exe(config_path: &Path) -> Result<PathBuf> {
     let path = config::Config::read(config_path)?.0.server.path;
     if path.as_os_str().is_empty() {
         std::env::current_exe().context("无法定位 kkwd.exe")
@@ -88,6 +94,7 @@ pub fn status(config_path: &Path) {
     match read_pid(&pid_file) {
         Some(pid) if pid_alive(pid) => {
             println!("状态    : 运行中 (PID {pid})");
+            println!("权限    : {}", privilege_label(pid));
             if let Some(exe) = pid_exe(pid) {
                 println!("可执行  : {}", file_link(&exe));
             }
@@ -120,6 +127,11 @@ pub fn stop(config_path: &Path) -> Result<()> {
         );
     }
 
+    #[cfg(windows)]
+    if crate::elevation::elevated(pid) == Some(true) && !is_elevated()? {
+        let exe = pid_exe(pid).context("无法确认服务程序路径")?;
+        return crate::elevation::run_as(&exe, &crate::elevation::arguments(config_path, "stop")?);
+    }
     crate::win::force_kill(pid).map_err(anyhow::Error::msg)?;
     let mut exited = false;
     for _ in 0..50 {
@@ -192,4 +204,23 @@ pub fn spawn_background(config_path: &Path) -> Result<u32> {
 #[cfg(not(windows))]
 pub fn spawn_background(_config_path: &Path) -> Result<u32> {
     bail!("后台启动目前仅支持 Windows")
+}
+
+#[cfg(windows)]
+pub fn is_elevated() -> Result<bool> {
+    crate::elevation::elevated(std::process::id()).context("无法确认当前进程权限")
+}
+
+pub fn privilege_label(pid: u32) -> &'static str {
+    #[cfg(windows)]
+    match crate::elevation::elevated(pid) {
+        Some(true) => "管理员权限",
+        Some(false) => "普通权限",
+        None => "权限未知",
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        "权限未知"
+    }
 }

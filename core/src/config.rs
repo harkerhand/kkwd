@@ -43,6 +43,8 @@ impl Default for IperfConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfig {
     #[serde(default)]
+    pub administrator: bool,
+    #[serde(default)]
     pub path: PathBuf,
     #[serde(default = "default_bind")]
     pub bind: String,
@@ -54,6 +56,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             path: PathBuf::new(),
+            administrator: false,
             bind: default_bind(),
             port: default_port(),
         }

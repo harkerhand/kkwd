@@ -1,5 +1,7 @@
 pub mod config;
 pub mod daemon;
+#[cfg(windows)]
+pub mod elevation;
 pub mod terminal;
 pub mod win;
 
@@ -11,7 +13,7 @@ use sysinfo::Networks;
 use terminal::file_link;
 
 pub fn start_background(config_path: &Path) -> Result<()> {
-    let (_, created) = Config::load_or_create(config_path)?;
+    let (settings, created) = Config::load_or_create(config_path)?;
     if created {
         println!("已生成配置文件: {}", file_link(config_path));
     }
@@ -28,6 +30,19 @@ pub fn start_background(config_path: &Path) -> Result<()> {
         let _ = fs::remove_file(&pid_file);
     }
 
+    #[cfg(windows)]
+    if settings.server.administrator && !daemon::is_elevated()? {
+        let exe = daemon::service_exe(config_path)?;
+        elevation::run_as(&exe, &elevation::arguments(config_path, "start")?)?;
+        let pid = daemon::read_pid(&pid_file).context("未找到已启动的管理员服务")?;
+        anyhow::ensure!(
+            daemon::is_our_process(pid, config_path) && elevation::elevated(pid) == Some(true),
+            "无法确认服务已以管理员身份启动"
+        );
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    let _ = settings;
     let pid = daemon::spawn_background(config_path)?;
     println!("kkwd 已在后台启动 (PID {pid})");
     println!("  配置: {}", file_link(config_path));

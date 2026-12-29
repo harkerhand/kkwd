@@ -29,6 +29,8 @@ pub fn open(path: PathBuf) -> Result<()> {
     } else {
         config.server.path.clone()
     };
+    #[cfg(windows)]
+    let startup = crate::startup::query(&path).map_err(|e| format!("{e:#}"));
     gpui_platform::application()
         .with_assets(gpui_kit_assets::Assets)
         .run(move |cx| {
@@ -76,6 +78,11 @@ pub fn open(path: PathBuf) -> Result<()> {
                         }
                         Wizard::watch_service(cx);
                         Wizard {
+                            #[cfg(windows)]
+                            startup,
+                            #[cfg(windows)]
+                            administrator: config.server.administrator,
+                            changing_startup: false,
                             service: service_state(&path),
                             path,
                             source,
@@ -115,6 +122,11 @@ struct Wizard {
     dirty: bool,
     editing: bool,
     service: Service,
+    changing_startup: bool,
+    #[cfg(windows)]
+    administrator: bool,
+    #[cfg(windows)]
+    startup: Result<crate::startup::Mode, String>,
 }
 
 struct Pair {
@@ -281,7 +293,9 @@ impl Wizard {
     }
 
     fn flush(&mut self, cx: &mut Context<Self>) -> bool {
-        match self.save(cx) {
+        let result = self.save(cx);
+        let saved = result.is_ok();
+        match result {
             Ok(()) => {
                 self.editing = false;
                 self.dirty = false;
@@ -290,10 +304,11 @@ impl Wizard {
             Err(e) => self.message = format!("{e:#}"),
         }
         cx.notify();
-        !self.dirty
+        saved
     }
 
     fn save(&mut self, cx: &App) -> Result<()> {
+        ensure!(!self.changing_startup, "正在更新启动设置");
         let (config, text) = prepare(
             &self.source,
             self.fields
@@ -316,6 +331,16 @@ impl Wizard {
                 self.service == Service::Stopped,
                 "服务运行中，停止服务后将自动保存更改。"
             );
+            #[cfg(windows)]
+            if matches!(
+                self.startup,
+                Ok(crate::startup::Mode::Admin | crate::startup::Mode::Normal)
+            ) {
+                ensure!(
+                    parse_config(&self.source)?.server.path == *target,
+                    "请先关闭登录自启，再更换安装位置"
+                );
+            }
             install_if_missing(target)?;
             let mut tmp =
                 tempfile::NamedTempFile::new_in(self.path.parent().unwrap_or(Path::new(".")))?;
@@ -356,8 +381,96 @@ impl Wizard {
         .detach();
     }
 
+    #[cfg(windows)]
+    fn change_startup(&mut self, admin: bool, login: bool, cx: &mut Context<Self>) {
+        use crate::startup::{self, Mode};
+        if self.changing_startup || self.busy {
+            return;
+        }
+        let old = self.startup.as_ref().copied().unwrap_or(Mode::Off);
+        let next = if !login {
+            Mode::Off
+        } else if admin {
+            Mode::Admin
+        } else {
+            Mode::Normal
+        };
+        if login && old == Mode::Off && self.service == Service::Stopped && !self.flush(cx) {
+            return;
+        }
+        self.changing_startup = true;
+        self.message.clear();
+        cx.notify();
+        let path = self.path.clone();
+        let source = self.source.clone();
+        let work = cx.background_spawn(async move {
+            ensure!(
+                fs::read_to_string(&path)? == source,
+                "配置已被其他程序修改，请重新打开向导"
+            );
+            let mut doc = source
+                .parse::<DocumentMut>()
+                .map_err(|_| anyhow::anyhow!("配置文件格式错误"))?;
+            let config = parse_config(&source)?;
+            let modified = config.server.administrator != admin;
+            let mut text = source.clone();
+            if modified {
+                doc["server"]["administrator"] = value(admin);
+                text = doc.to_string();
+                parse_config(&text)?;
+            }
+            if old != next {
+                startup::change(&path, old, next)?;
+            }
+            if modified {
+                let save = || -> Result<()> {
+                    ensure!(
+                        fs::read_to_string(&path)? == source,
+                        "配置已被其他程序修改，请重新打开向导"
+                    );
+                    let mut file =
+                        tempfile::NamedTempFile::new_in(path.parent().context("配置路径无效")?)?;
+                    file.write_all(text.as_bytes())?;
+                    file.as_file().sync_all()?;
+                    file.persist(&path)?;
+                    Ok(())
+                };
+                if let Err(error) = save() {
+                    if old != next {
+                        startup::change(&path, next, old)
+                            .context("保存失败，无法恢复原计划任务")?;
+                    }
+                    return Err(error);
+                }
+            }
+            Ok(text)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.changing_startup = false;
+                match result {
+                    Ok(text) => {
+                        this.source = text;
+                        this.administrator = admin;
+                        if this.startup.is_ok() {
+                            this.startup = Ok(next);
+                        }
+                        this.message.clear();
+                        if this.dirty && !this.editing && this.service == Service::Stopped {
+                            this.flush(cx);
+                        }
+                    }
+                    Err(error) => this.message = format!("{error:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn toggle_service(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || self.changing_startup {
             return;
         }
         let expected = self.service;
@@ -577,7 +690,9 @@ impl Render for Wizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut content = section("服务与连接");
         let status = match (self.service, self.busy) {
-            (Service::Running(pid), false) => format!("运行中  ·  PID {pid}"),
+            (Service::Running(pid), false) => {
+                format!("运行中  ·  PID {pid}  ·  {}", daemon::privilege_label(pid))
+            }
             (Service::Running(pid), true) => format!("正在停止 kkwd  ·  PID {pid}…"),
             (Service::Unverified(pid), _) => {
                 format!("PID {pid} 身份无法确认，请检查程序路径和运行权限")
@@ -622,8 +737,41 @@ impl Render for Wizard {
                         ),
                 )
         };
+        content = content.child(service);
+        #[cfg(windows)]
+        {
+            use crate::startup::Mode;
+            use gpui_component::switch::Switch;
+            let login = matches!(self.startup, Ok(Mode::Admin | Mode::Normal));
+            let note = if self.changing_startup {
+                "正在更新启动设置…"
+            } else {
+                "下次启动时申请管理员权限，用于读取 CPU 温度和功耗。"
+            };
+            let admin = Switch::new("admin")
+                .checked(self.administrator)
+                .on_click(cx.listener(move |this, enabled: &bool, _, cx| {
+                    this.change_startup(*enabled, login, cx)
+                }));
+            content = content.child(setting("user", "以管理员权限运行", note).child(admin));
+            let detail = match &self.startup {
+                Err(e) => format!("无法查询计划任务：{e}"),
+                Ok(Mode::Admin) => {
+                    "以最高权限启动。请确保程序、配置和测速工具仅由可信用户修改。".to_owned()
+                }
+                _ => "通过任务计划程序启动。已有启动文件夹快捷方式时，请勿重复启用。".to_owned(),
+            };
+            let mut row = setting("play", "登录时自动启动", detail);
+            if self.startup.is_ok() {
+                row = row.child(Switch::new("login").checked(login).on_click(cx.listener(
+                    |this, enabled: &bool, _, cx| {
+                        this.change_startup(this.administrator, *enabled, cx)
+                    },
+                )));
+            }
+            content = content.child(row);
+        }
         content = content
-            .child(service)
             .child(
                 setting(
                     "hard-drive",
