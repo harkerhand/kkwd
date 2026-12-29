@@ -20,7 +20,8 @@ use std::{
 };
 
 use jni::{
-    JNIEnv,
+    Env, EnvUnowned,
+    errors::ThrowRuntimeExAndDefault,
     objects::{JByteArray, JClass, JString},
     sys::{jbyteArray, jint, jlong},
 };
@@ -48,8 +49,11 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn throw_io(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
-    let _ = env.throw_new("java/io/IOException", message.as_ref());
+fn throw_io(env: &mut Env<'_>, message: impl AsRef<str>) {
+    let _ = env.throw_new(
+        jni::jni_str!("java/io/IOException"),
+        jni::strings::JNIString::from(message.as_ref()),
+    );
 }
 
 fn connect_impl(token: &str, timeout_ms: i32, read_timeout_ms: i32) -> Result<u64, String> {
@@ -131,74 +135,84 @@ fn request_impl(handle: i64, payload: Vec<u8>) -> Result<Vec<u8>, String> {
 /// 使用配对令牌建立加密连接，返回连接句柄。失败时抛出 `java.io.IOException`。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeConnect(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     token: JString<'_>,
     timeout_ms: jint,
     read_timeout_ms: jint,
 ) -> jlong {
-    let token: String = match env.get_string(&token) {
-        Ok(value) => value.into(),
-        Err(error) => {
-            throw_io(&mut env, format!("无法读取配对令牌: {error}"));
-            return 0;
-        }
-    };
+    env.with_env(|env| -> jni::errors::Result<_> {
+        let token: String = match token.try_to_string(env) {
+            Ok(value) => value,
+            Err(error) => {
+                throw_io(env, format!("无法读取配对令牌: {error}"));
+                return Ok(0);
+            }
+        };
 
-    match catch_unwind(AssertUnwindSafe(|| {
-        connect_impl(&token, timeout_ms, read_timeout_ms)
-    })) {
-        Ok(Ok(handle)) => handle as jlong,
-        Ok(Err(message)) => {
-            throw_io(&mut env, message);
-            0
-        }
-        Err(_) => {
-            throw_io(&mut env, "原生协议核心发生内部错误");
-            0
-        }
-    }
+        Ok(
+            match catch_unwind(AssertUnwindSafe(|| {
+                connect_impl(&token, timeout_ms, read_timeout_ms)
+            })) {
+                Ok(Ok(handle)) => handle as jlong,
+                Ok(Err(message)) => {
+                    throw_io(env, message);
+                    0
+                }
+                Err(_) => {
+                    throw_io(env, "原生协议核心发生内部错误");
+                    0
+                }
+            },
+        )
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// 发送一条 postcard 请求并返回 postcard 响应。失败时抛出 `java.io.IOException`。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeRequest(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     request: JByteArray<'_>,
 ) -> jbyteArray {
-    let payload = match env.convert_byte_array(&request) {
-        Ok(value) => value,
-        Err(error) => {
-            throw_io(&mut env, format!("无法读取请求数据: {error}"));
-            return std::ptr::null_mut();
-        }
-    };
-
-    match catch_unwind(AssertUnwindSafe(|| request_impl(handle, payload))) {
-        Ok(Ok(response)) => match env.byte_array_from_slice(&response) {
-            Ok(array) => array.into_raw(),
+    env.with_env(|env| -> jni::errors::Result<_> {
+        let payload = match env.convert_byte_array(&request) {
+            Ok(value) => value,
             Err(error) => {
-                throw_io(&mut env, format!("无法返回响应数据: {error}"));
-                std::ptr::null_mut()
+                throw_io(env, format!("无法读取请求数据: {error}"));
+                return Ok(std::ptr::null_mut());
             }
-        },
-        Ok(Err(message)) => {
-            throw_io(&mut env, message);
-            std::ptr::null_mut()
-        }
-        Err(_) => {
-            throw_io(&mut env, "原生协议核心发生内部错误");
-            std::ptr::null_mut()
-        }
-    }
+        };
+
+        Ok(
+            match catch_unwind(AssertUnwindSafe(|| request_impl(handle, payload))) {
+                Ok(Ok(response)) => match env.byte_array_from_slice(&response) {
+                    Ok(array) => array.into_raw(),
+                    Err(error) => {
+                        throw_io(env, format!("无法返回响应数据: {error}"));
+                        std::ptr::null_mut()
+                    }
+                },
+                Ok(Err(message)) => {
+                    throw_io(env, message);
+                    std::ptr::null_mut()
+                }
+                Err(_) => {
+                    throw_io(env, "原生协议核心发生内部错误");
+                    std::ptr::null_mut()
+                }
+            },
+        )
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// 关闭连接并释放句柄。重复调用是安全的。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_cn_harkerhand_kkwd_protocol_NativeKkwdClient_nativeClose(
-    _env: JNIEnv<'_>,
+    _env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
