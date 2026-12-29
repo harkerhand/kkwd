@@ -3420,7 +3420,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kkwd"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3441,7 +3441,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-android-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "jni",
  "kkwd-shared",
@@ -3450,7 +3450,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3465,7 +3465,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-setup"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "kkwd-shared"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.23.1",
  "postcard",
